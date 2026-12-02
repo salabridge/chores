@@ -93,7 +93,7 @@ async function loadState(
 			.where(eq(choreStages.choreId, chore.id))
 			.orderBy(asc(choreStages.position)),
 	]);
-	const periodStart = chorePeriodStart(chore.frequency, today);
+	const periodStart = chorePeriodStart(chore.frequency, today, chore);
 
 	let instance: PersonalState['instance'] = null;
 	let completionId: string | null = null;
@@ -240,7 +240,7 @@ export async function loadPersonalDetail(
 		title: chore.title,
 		description: chore.description,
 		points: chore.points,
-		schedule: scheduleLabel(chore.frequency, chore.dueWeekday),
+		schedule: scheduleLabel(chore.frequency, chore.dueWeekday, chore),
 		assigneeId: state.assigneeId,
 		assigneeName,
 		isAssignee,

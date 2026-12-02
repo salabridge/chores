@@ -3,6 +3,7 @@ import { duplicateInfo, parseKind } from '#lib/chore-duplicate.js';
 import { loadDuplicateSource } from '#lib/server/chore-duplicate.js';
 import { listHouseholdMembers } from '#lib/server/chores.js';
 import { requireParentProfile } from '#lib/server/guards.js';
+import { householdToday } from '#lib/server/household-today.js';
 import type { PageServerLoad } from './$types';
 
 // The layout already sends non-parents away; this load needs the household
@@ -16,15 +17,19 @@ import type { PageServerLoad } from './$types';
 // keeps the source's kind.
 export const load: PageServerLoad = async ({ url }) => {
 	const { actor } = await requireParentProfile();
-	const members = await listHouseholdMembers(actor.householdId);
+	const [members, defaultAnchorDate] = await Promise.all([
+		listHouseholdMembers(actor.householdId),
+		householdToday(actor.householdId),
+	]);
 
 	const from = url.searchParams.get('from');
-	if (from === null) return { members, duplicate: null };
+	if (from === null) return { members, defaultAnchorDate, duplicate: null };
 
 	const source = await loadDuplicateSource(actor.householdId, from);
 	if (!source) error(404, 'That chore was not found.');
 	return {
 		members,
+		defaultAnchorDate,
 		duplicate: duplicateInfo(source, parseKind(url.searchParams.get('kind'))),
 	};
 };

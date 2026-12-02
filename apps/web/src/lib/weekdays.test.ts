@@ -36,3 +36,21 @@ describe('weekdays', () => {
 		expect(dueDayText('overdue', 4)).toBe('Was due Thu');
 	});
 });
+
+it('shows the start week while an N-week schedule is still in the future', () => {
+	const params = { intervalWeeks: 2, anchorDate: '2027-01-06' };
+	expect(scheduleLabel('every_n_weeks', null, params, '2026-12-02')).toBe(
+		'Every 2 weeks · from Jan 4',
+	);
+	expect(scheduleLabel('every_n_weeks', null, params, '2027-01-04')).toBe(
+		'Every 2 weeks',
+	);
+	expect(
+		scheduleLabel(
+			'every_n_weeks',
+			null,
+			{ ...params, anchorDate: '2027-01-10' },
+			'2027-01-03',
+		),
+	).toBe('Every 2 weeks · from Jan 4');
+});

@@ -7,6 +7,7 @@ import {
 	chores,
 	householdMembers,
 } from '@chore/db';
+import type { RecurrenceParams } from '@chore/db/recurrence';
 import { chorePeriodStart } from '@chore/db/recurrence';
 import { nextEligibleMember } from '@chore/db/rotation';
 import { and, asc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
@@ -17,6 +18,7 @@ import {
 	dueWeekdayFor,
 	type EditableChore,
 	FREQUENCY_LOCKED_MESSAGE,
+	recurrenceFor,
 	STALE_CHORE_MESSAGE,
 	type UpdateChoreInput,
 } from '../chore-creator.ts';
@@ -116,7 +118,10 @@ export async function createPersonalChore(
 	actor: { householdId: string; userId: string | null },
 	input: CreateChoreInput,
 ): Promise<{ id: string }> {
-	const problem = createInputError(input);
+	const problem = createInputError(
+		input,
+		await householdToday(actor.householdId),
+	);
 	if (problem) throw new ChoreError(problem);
 	if (input.kind !== 'personal') {
 		throw new ChoreError(
@@ -149,6 +154,7 @@ export async function createPersonalChore(
 		type: 'personal',
 		points: input.points,
 		frequency: input.frequency,
+		...recurrenceFor(input.frequency, input),
 		dueWeekday: dueWeekdayFor(input.frequency, input.dueWeekday),
 		assignedMemberId: assignee.id,
 		createdBy: actor.userId,
@@ -191,6 +197,7 @@ export async function createRotationChore(
 	const household = await listHouseholdMembers(actor.householdId);
 	const problem = rotationInputError(
 		input,
+		await householdToday(actor.householdId),
 		household.map((m) => m.id),
 	);
 	if (problem) throw new ChoreError(problem);
@@ -219,6 +226,7 @@ export async function createRotationChore(
 		type: 'rotation',
 		points: chore.points,
 		frequency: chore.frequency,
+		...recurrenceFor(chore.frequency, chore),
 		dueWeekday: dueWeekdayFor(chore.frequency, chore.dueWeekday),
 		assignedMemberId: null,
 		createdBy: actor.userId,
@@ -314,6 +322,10 @@ export async function loadEditableChore(
 		description: chore.description,
 		type: chore.type,
 		frequency: chore.frequency,
+		weekdays: chore.weekdays,
+		intervalWeeks: chore.intervalWeeks,
+		anchorDate: chore.anchorDate,
+		dayOfMonth: chore.dayOfMonth,
 		dueWeekday: chore.dueWeekday,
 		points: chore.points,
 		assignedMemberId: chore.assignedMemberId,
@@ -329,8 +341,9 @@ export async function loadEditableChore(
 async function currentPeriodStart(
 	householdId: string,
 	frequency: EditableChore['frequency'],
+	params: RecurrenceParams = {},
 ): Promise<string | null> {
-	return chorePeriodStart(frequency, await householdToday(householdId));
+	return chorePeriodStart(frequency, await householdToday(householdId), params);
 }
 
 /**
@@ -343,8 +356,9 @@ export async function isDoneThisPeriod(
 	householdId: string,
 	choreId: string,
 	frequency: EditableChore['frequency'],
+	params: RecurrenceParams = {},
 ): Promise<boolean> {
-	const periodStart = await currentPeriodStart(householdId, frequency);
+	const periodStart = await currentPeriodStart(householdId, frequency, params);
 	if (!periodStart) return false;
 	const rows = await db
 		.select({ id: choreCompletions.id })
@@ -394,7 +408,10 @@ export async function updateChoreFromInput(
 	actor: { householdId: string },
 	input: UpdateChoreInput,
 ): Promise<{ id: string }> {
-	const problem = createInputError(input);
+	const problem = createInputError(
+		input,
+		await householdToday(actor.householdId),
+	);
 	if (problem) throw new ChoreError(problem);
 	const loadedAt = new Date(String(input.updatedAt));
 	if (Number.isNaN(loadedAt.getTime())) {
@@ -425,10 +442,21 @@ export async function updateChoreFromInput(
 	}
 
 	// Refuse the whole save, not just the frequency, when the chore is done.
-	const frequencyChanged = input.frequency !== current.frequency;
+	const frequencyChanged =
+		input.frequency !== current.frequency ||
+		(input.frequency === 'custom_weekdays' &&
+			input.weekdays !== current.weekdays) ||
+		(input.frequency === 'every_n_weeks' &&
+			(input.intervalWeeks !== current.intervalWeeks ||
+				input.anchorDate !== current.anchorDate));
 	if (
 		frequencyChanged &&
-		(await isDoneThisPeriod(actor.householdId, current.id, current.frequency))
+		(await isDoneThisPeriod(
+			actor.householdId,
+			current.id,
+			current.frequency,
+			current,
+		))
 	) {
 		throw new ChoreError(FREQUENCY_LOCKED_MESSAGE, 409);
 	}
@@ -453,6 +481,7 @@ export async function updateChoreFromInput(
 	const periodStart = await currentPeriodStart(
 		actor.householdId,
 		current.frequency,
+		current,
 	);
 	const stamp = new Date(Math.max(Date.now(), loadedAt.getTime() + 1));
 	// True only inside the transaction where the chore row below was updated.
@@ -466,6 +495,7 @@ export async function updateChoreFromInput(
 				description: input.note?.trim() || null,
 				points: input.points,
 				frequency: input.frequency,
+				...recurrenceFor(input.frequency, input),
 				// Only weekly chores keep a due day; switching away clears it.
 				dueWeekday: dueWeekdayFor(input.frequency, input.dueWeekday),
 				assignedMemberId: assigneeId,

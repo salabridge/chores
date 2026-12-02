@@ -13,6 +13,7 @@ import {
 	type StarterChore,
 } from '../setup.ts';
 import { db } from './drizzle.ts';
+import { householdToday } from './household-today.ts';
 import { insertManagedKid } from './kids.ts';
 
 // First-run setup writes (SB-56). As with the other web-side modules, the web
@@ -283,6 +284,7 @@ export async function finishSetup(
 		throw new SetupError('Choose who gets the chores.');
 	}
 
+	const today = await householdToday(household.id);
 	const values = picked.flatMap((chore) =>
 		assignees.map((assigneeId) => {
 			const input: CreateChoreInput = {
@@ -295,7 +297,7 @@ export async function finishSetup(
 				assigneeId,
 				stages: [],
 			};
-			const problem = createInputError(input);
+			const problem = createInputError(input, today);
 			if (problem) throw new SetupError(problem);
 			return sql`(${chore.title}, ${chore.points}::integer, ${chore.frequency}::chore_frequency, ${assigneeId}::uuid)`;
 		}),

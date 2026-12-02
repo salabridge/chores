@@ -97,13 +97,13 @@ describe('rotationInputError', () => {
 		toCreateRotationInput(exampleDraft(), defaultRotationMembers(household));
 
 	it('accepts a valid rotation for exactly the household', () => {
-		expect(rotationInputError(input(), ids)).toBeNull();
+		expect(rotationInputError(input(), '2026-12-02', ids)).toBeNull();
 	});
 
 	it('refuses personal chores', () => {
 		const bad = input();
 		bad.chore = { ...bad.chore, kind: 'personal' };
-		expect(rotationInputError(bad, ids)).toBeTruthy();
+		expect(rotationInputError(bad, '2026-12-02', ids)).toBeTruthy();
 	});
 
 	it('refuses fewer than two eligible members', () => {
@@ -111,14 +111,22 @@ describe('rotationInputError', () => {
 			i === 0 ? m : { ...m, eligible: false, exclusionReason: 'No' },
 		);
 		expect(
-			rotationInputError(toCreateRotationInput(exampleDraft(), loop), ids),
+			rotationInputError(
+				toCreateRotationInput(exampleDraft(), loop),
+				'2026-12-02',
+				ids,
+			),
 		).toMatch(/at least 2 members eligible/);
 	});
 
 	it('refuses an exclusion without a reason', () => {
 		const loop = setEligible(defaultRotationMembers(household), 'mia', false);
 		expect(
-			rotationInputError(toCreateRotationInput(exampleDraft(), loop), ids),
+			rotationInputError(
+				toCreateRotationInput(exampleDraft(), loop),
+				'2026-12-02',
+				ids,
+			),
 		).toBe('Add a reason for excluding them.');
 	});
 
@@ -130,16 +138,20 @@ describe('rotationInputError', () => {
 			eligible: true,
 			exclusionReason: null,
 		});
-		expect(rotationInputError(extra, ids)).toMatch(/changed since/);
+		expect(rotationInputError(extra, '2026-12-02', ids)).toMatch(
+			/changed since/,
+		);
 		const missing = input();
 		missing.members.pop();
-		expect(rotationInputError(missing, ids)).toMatch(/changed since/);
+		expect(rotationInputError(missing, '2026-12-02', ids)).toMatch(
+			/changed since/,
+		);
 	});
 
 	it('refuses an invalid chore', () => {
 		const bad = input();
 		bad.chore = { ...bad.chore, title: '' };
-		expect(rotationInputError(bad, ids)).toBeTruthy();
+		expect(rotationInputError(bad, '2026-12-02', ids)).toBeTruthy();
 	});
 
 	it('refuses malformed input with a message instead of throwing', () => {
@@ -148,14 +160,18 @@ describe('rotationInputError', () => {
 		const badShape = [
 			{ memberId: 'x', position: 1, eligible: false, exclusionReason: 5 },
 		];
-		expect(rotationInputError(malformed(badShape), ids)).toBe(
+		expect(rotationInputError(malformed(badShape), '2026-12-02', ids)).toBe(
 			'The members are not valid.',
 		);
-		expect(rotationInputError(malformed([null]), ids)).toBe(
+		expect(rotationInputError(malformed([null]), '2026-12-02', ids)).toBe(
 			'The members are not valid.',
 		);
 		expect(
-			rotationInputError(null as unknown as CreateRotationChoreInput, ids),
+			rotationInputError(
+				null as unknown as CreateRotationChoreInput,
+				'2026-12-02',
+				ids,
+			),
 		).toBe('This is not a household rotation.');
 	});
 });

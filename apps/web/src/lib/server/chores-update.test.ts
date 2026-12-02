@@ -409,3 +409,47 @@ describe('due weekday (SB-71)', () => {
 		expect(mocks.select).not.toHaveBeenCalled();
 	});
 });
+
+describe('repeat parameter edits', () => {
+	it('locks an interval change while the current occurrence is done', async () => {
+		const schedule = {
+			frequency: 'every_n_weeks',
+			intervalWeeks: 2,
+			anchorDate: '2026-10-05',
+		};
+		saved(schedule, stageRows, { id: 'leo' }, true);
+		const next = input((d) => {
+			Object.assign(d, schedule, { intervalWeeks: 3 });
+		});
+		await expect(updateChoreFromInput(actor, next)).rejects.toMatchObject({
+			message: FREQUENCY_LOCKED_MESSAGE,
+			status: 409,
+		});
+		expect(mocks.batch).not.toHaveBeenCalled();
+	});
+	it('clears recurrence parameters when changing frequency', async () => {
+		saved({ frequency: 'custom_weekdays', weekdays: 21 });
+		await updateChoreFromInput(actor, input());
+		expect(sent()[0].set).toMatchObject({
+			frequency: 'daily',
+			weekdays: null,
+			intervalWeeks: null,
+			anchorDate: null,
+			dayOfMonth: null,
+		});
+	});
+	it('allows editing a monthly due day without changing the occurrence key', async () => {
+		saved({ frequency: 'monthly', dayOfMonth: 15 });
+		await updateChoreFromInput(
+			actor,
+			input((d) => {
+				d.frequency = 'monthly';
+				d.dayOfMonth = 31;
+			}),
+		);
+		expect(sent()[0].set).toMatchObject({
+			frequency: 'monthly',
+			dayOfMonth: 31,
+		});
+	});
+});

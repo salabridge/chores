@@ -857,6 +857,110 @@ try {
 		/foreign key/,
 	);
 
+	console.log('Extended recurrence constraints:');
+	const repeatSchedules: Array<Partial<typeof chores.$inferInsert>> = [
+		{ frequency: 'custom_weekdays', weekdays: 21 },
+		{ frequency: 'custom_weekdays', weekdays: 127 },
+		{ frequency: 'every_n_weeks', intervalWeeks: 2, anchorDate: '2026-12-02' },
+		{ frequency: 'every_n_weeks', intervalWeeks: 52, anchorDate: '2026-12-02' },
+		{ frequency: 'monthly', dayOfMonth: 31 },
+		{ frequency: 'monthly', dayOfMonth: null },
+	];
+	for (const schedule of repeatSchedules) {
+		const [repeat] = await authed.withAuth(alice.token, (tx) =>
+			tx
+				.insert(chores)
+				.values({
+					householdId: household.id,
+					title: 'Repeat smoke',
+					...schedule,
+				})
+				.returning(),
+		);
+		const [visible] = await authed.withAuth(carol.token, (tx) =>
+			tx.select().from(chores).where(eq(chores.id, repeat.id)),
+		);
+		assert.equal(visible.frequency, schedule.frequency);
+		await expectNoRows('Kid cannot change a repeat schedule', () =>
+			authed.withAuth(carol.token, (tx) =>
+				tx
+					.update(chores)
+					.set({ title: 'Changed' })
+					.where(eq(chores.id, repeat.id))
+					.returning(),
+			),
+		);
+		await authed.withAuth(alice.token, (tx) =>
+			tx.delete(chores).where(eq(chores.id, repeat.id)),
+		);
+	}
+	const invalidSchedules: Array<[Partial<typeof chores.$inferInsert>, RegExp]> =
+		[
+			[{ frequency: 'custom_weekdays' }, /chores_weekdays_check/],
+			[{ frequency: 'custom_weekdays', weekdays: 0 }, /chores_weekdays_check/],
+			[
+				{ frequency: 'custom_weekdays', weekdays: 128 },
+				/chores_weekdays_check/,
+			],
+			[{ frequency: 'daily', weekdays: 1 }, /chores_weekdays_check/],
+			[
+				{ frequency: 'every_n_weeks', intervalWeeks: 2 },
+				/chores_interval_weeks_check/,
+			],
+			[
+				{ frequency: 'every_n_weeks', anchorDate: '2026-12-02' },
+				/chores_interval_weeks_check/,
+			],
+			[
+				{
+					frequency: 'every_n_weeks',
+					intervalWeeks: 0,
+					anchorDate: '2026-12-02',
+				},
+				/chores_interval_weeks_check/,
+			],
+			[
+				{
+					frequency: 'every_n_weeks',
+					intervalWeeks: 53,
+					anchorDate: '2026-12-02',
+				},
+				/chores_interval_weeks_check/,
+			],
+			[
+				{ frequency: 'weekly', intervalWeeks: 2 },
+				/chores_interval_weeks_check/,
+			],
+			[
+				{ frequency: 'daily', anchorDate: '2026-12-02' },
+				/chores_interval_weeks_check/,
+			],
+			[{ frequency: 'monthly', dayOfMonth: 0 }, /chores_day_of_month_check/],
+			[{ frequency: 'monthly', dayOfMonth: 32 }, /chores_day_of_month_check/],
+			[{ frequency: 'daily', dayOfMonth: 15 }, /chores_day_of_month_check/],
+			[
+				{ frequency: 'monthly', dueWeekday: 1 },
+				/chores_due_weekday_weekly_check/,
+			],
+		];
+	for (const [schedule, constraint] of invalidSchedules) {
+		await expectRejected(
+			'Invalid repeat schedule',
+			() =>
+				authed.withAuth(alice.token, (tx) =>
+					tx.insert(chores).values({
+						householdId: household.id,
+						title: 'Invalid repeat',
+						...schedule,
+					}),
+				),
+			constraint,
+		);
+	}
+	ok(
+		'Repeat parameters are constrained and children can read but cannot edit them',
+	);
+
 	console.log('Chore instances and stage progress:');
 	const today = chorePeriodStart('daily', localDate('America/Los_Angeles'));
 	assert.ok(today);

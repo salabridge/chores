@@ -88,12 +88,13 @@ export function reviewLines(
  */
 export function rotationInputError(
 	input: CreateRotationChoreInput,
+	today: string,
 	knownMemberIds?: readonly string[],
 ): string | null {
 	// A remote function's input is unchecked, so check the shapes before using them.
 	if (input?.chore?.kind !== 'rotation')
 		return 'This is not a household rotation.';
-	const choreProblem = createInputError(input.chore);
+	const choreProblem = createInputError(input.chore, today);
 	if (choreProblem) return choreProblem;
 	if (
 		!Array.isArray(input.members) ||

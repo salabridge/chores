@@ -1,8 +1,10 @@
+import type { RecurrenceParams } from '@chore/db/recurrence';
+import type { ChoreFrequency } from '@chore/db/schema';
 // What the parent chores list (SB-62) shows, as plain data that the server
 // load, the list components, and the tests all share, plus the two groupings.
 // No server imports here: this file is bundled into the client.
 
-export type ChoreListFrequency = 'daily' | 'weekly' | 'weekends';
+export type ChoreListFrequency = ChoreFrequency;
 
 export type ChoresGrouping = 'rotation' | 'individual';
 
@@ -26,7 +28,7 @@ export interface ChoreListLoopMember {
 	eligible: boolean;
 }
 
-export interface ChoreListItem {
+export interface ChoreListItem extends RecurrenceParams {
 	id: string;
 	title: string;
 	type: 'personal' | 'rotation';

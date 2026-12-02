@@ -1,5 +1,11 @@
 import type { ChoreFrequency } from '../schema/chore-frequency.ts';
-import { addDays, chorePeriodStart, localDate } from './recurrence.ts';
+import {
+	addDays,
+	localDate,
+	periodEnd,
+	type RecurrenceParams,
+	recurrenceFor,
+} from './recurrence.ts';
 
 // Streak math (SB-28). Pure functions over what was due and what got done, so
 // the server and UI share them and they're testable without a database.
@@ -51,14 +57,14 @@ export const DEFAULT_STREAK_LOOKBACK_DAYS = 365;
 export const SCREEN_STREAK_LOOKBACK_DAYS = 120;
 
 /**
- * The day a chore is due for the period starting `periodStart`. Weekly
- * chores are due by Sunday; the others on their day.
+ * The last day of an occurrence window. Display due days do not shorten it.
  */
 export function periodDueDate(
 	frequency: ChoreFrequency,
 	periodStart: string,
+	params: RecurrenceParams = {},
 ): string {
-	return frequency === 'weekly' ? addDays(periodStart, 6) : periodStart;
+	return periodEnd(frequency, periodStart, params);
 }
 
 /**
@@ -71,13 +77,15 @@ export function duePeriods(
 	createdDate: string,
 	from: string,
 	to: string,
+	params: RecurrenceParams = {},
 ): Array<[periodStart: string, dueDate: string]> {
 	const out: Array<[string, string]> = [];
+	const schedule = recurrenceFor(frequency, params);
 	for (let day = from; day <= to; day = addDays(day, 1)) {
-		const start = chorePeriodStart(frequency, day);
+		const start = schedule.chorePeriodStart(day);
 		if (start === null) continue;
-		const due = periodDueDate(frequency, start);
-		// A weekly period is only yielded on its due day (the Sunday).
+		const due = schedule.periodEnd(start);
+		// Yield each occurrence only on its final day, never on intervening days.
 		if (due !== day || due < createdDate) continue;
 		out.push([start, due]);
 	}
@@ -205,7 +213,7 @@ export const skipKey = (choreId: string, periodStart: string) =>
 	`${choreId}|${periodStart}`;
 
 /** One chore's data, as `resolveDueChores()` needs it. */
-export interface StreakChore {
+export interface StreakChore extends RecurrenceParams {
 	id: string;
 	frequency: ChoreFrequency;
 	/** `chores.assigned_member_id`; used when a period has no instance row. */
@@ -287,6 +295,7 @@ export function resolveDueChores(input: {
 			createdDate,
 			from,
 			today,
+			chore,
 		)) {
 			if (archivedDate !== null && due > archivedDate) continue;
 			const instance = instanceByPeriod.get(`${chore.id}|${start}`);

@@ -313,3 +313,78 @@ describe('ChoreSetupForm.svelte', () => {
 		});
 	});
 });
+
+describe('new repeat controls', () => {
+	it('selects weekdays and prevents an empty schedule', async () => {
+		const onsubmit = setup({
+			...emptyDraft(),
+			title: 'Plants',
+			assigneeId: 'leo',
+		});
+		await page.getByRole('radio', { name: 'Selected days' }).click();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Mon' }))
+			.toBeChecked();
+		for (const name of ['Mon', 'Wed', 'Fri'])
+			await page.getByRole('checkbox', { name }).click();
+		await page.getByRole('button', { name: 'Create Chore' }).click();
+		await expect
+			.element(page.getByText('Choose at least one weekday.'))
+			.toBeVisible();
+		expect(onsubmit).not.toHaveBeenCalled();
+		await page.getByRole('checkbox', { name: 'Tue' }).click();
+		await page.getByRole('button', { name: 'Create Chore' }).click();
+		await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledOnce());
+		expect(onsubmit.mock.calls[0][0]).toMatchObject({
+			frequency: 'custom_weekdays',
+			weekdays: 2,
+		});
+	});
+	it('edits an N-week interval and anchor', async () => {
+		const onsubmit = setup({
+			...emptyDraft(),
+			title: 'Sheets',
+			assigneeId: 'leo',
+		});
+		await page.getByRole('radio', { name: 'Every N weeks' }).click();
+		await page.getByRole('button', { name: 'More weeks' }).click();
+		await page.getByLabelText('Starting the week of').fill('2026-12-02');
+		await page.getByRole('button', { name: 'Create Chore' }).click();
+		await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledOnce());
+		expect(onsubmit.mock.calls[0][0]).toMatchObject({
+			frequency: 'every_n_weeks',
+			intervalWeeks: 3,
+			anchorDate: '2026-12-02',
+		});
+	});
+	it('picks a monthly due day and explains short months', async () => {
+		const onsubmit = setup({
+			...emptyDraft(),
+			title: 'Fridge',
+			assigneeId: 'leo',
+		});
+		await page.getByRole('radio', { name: 'Monthly' }).click();
+		await page.getByRole('combobox', { name: 'Due on' }).selectOptions('31');
+		await expect.element(page.getByText(/In shorter months/)).toBeVisible();
+		await page.getByRole('button', { name: 'Create Chore' }).click();
+		await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledOnce());
+		expect(onsubmit.mock.calls[0][0]).toMatchObject({
+			frequency: 'monthly',
+			dayOfMonth: 31,
+		});
+	});
+});
+
+it('submits null when the parent clears a monthly due day', async () => {
+	const onsubmit = setup({
+		...emptyDraft(),
+		title: 'Fridge',
+		assigneeId: 'leo',
+		frequency: 'monthly',
+		dayOfMonth: 31,
+	});
+	await page.getByRole('combobox', { name: 'Due on' }).selectOptions('');
+	await page.getByRole('button', { name: 'Create Chore' }).click();
+	await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledOnce());
+	expect(onsubmit.mock.calls[0][0]).toMatchObject({ dayOfMonth: null });
+});

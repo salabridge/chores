@@ -32,7 +32,10 @@
 	import SecondaryButton from '../ui/SecondaryButton.svelte';
 	import Textarea from '../ui/Textarea.svelte';
 	import TextInput from '../ui/TextInput.svelte';
+	import MonthDayPicker from './MonthDayPicker.svelte';
 	import StageListEditor from './StageListEditor.svelte';
+	import WeekdayMultiSelect from './WeekdayMultiSelect.svelte';
+	import WeekIntervalPicker from './WeekIntervalPicker.svelte';
 
 	interface Props {
 		/** The chore being filled in. Bindable, so the page (and the SB-49 panel) can read it. */
@@ -58,6 +61,8 @@
 		 * can't change until it resets (SB-65 is the proper fix).
 		 */
 		frequencyLocked?: boolean;
+		/** Household-local date used when choosing an N-week schedule. */
+		defaultAnchorDate?: string;
 	}
 
 	let {
@@ -68,6 +73,7 @@
 		pending = false,
 		mode = 'create',
 		frequencyLocked = false,
+		defaultAnchorDate,
 	}: Props = $props();
 
 	let showErrors = $state(false);
@@ -75,7 +81,7 @@
 	let submitError = $state<string | null>(null);
 	let form = $state<HTMLFormElement>();
 
-	const errors = $derived(validateDraft(draft));
+	const errors = $derived(validateDraft(draft, defaultAnchorDate));
 	const shown = $derived(showErrors ? errors : { stage: {} });
 	const busy = $derived(submitting || pending);
 	const isRotation = $derived(draft.kind === 'rotation');
@@ -123,6 +129,13 @@
 
 	function setFrequency(value: string | number | undefined) {
 		draft.frequency = value as Frequency;
+		if (draft.frequency === 'custom_weekdays') draft.weekdays ??= 21;
+		if (draft.frequency === 'every_n_weeks') {
+			draft.intervalWeeks ??= 2;
+			const now = new Date();
+			draft.anchorDate ??= defaultAnchorDate ??
+				`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+		}
 		// Only weekly chores have a due day, so switching away clears it.
 		if (draft.frequency !== 'weekly') draft.dueWeekday = null;
 	}
@@ -323,6 +336,21 @@
 				</p>
 			{/if}
 		</div>
+		{#if draft.frequency === 'custom_weekdays'}
+			<WeekdayMultiSelect bind:value={draft.weekdays} disabled={frequencyLocked} />
+		{:else if draft.frequency === 'every_n_weeks'}
+			<WeekIntervalPicker
+				bind:value={draft.intervalWeeks}
+				bind:anchorDate={draft.anchorDate}
+				today={defaultAnchorDate}
+				disabled={frequencyLocked}
+			/>
+		{:else if draft.frequency === 'monthly'}
+			<MonthDayPicker bind:value={draft.dayOfMonth} />
+		{/if}
+		{#if shown.recurrence}
+			<p class="text-[13px] text-text-amber" role="alert">{shown.recurrence}</p>
+		{/if}
 		{#if draft.frequency === 'weekly'}
 			<div class="flex flex-col gap-8" data-testid="due-day">
 				<span class="text-[13px] font-semibold text-text-primary">Due on</span>

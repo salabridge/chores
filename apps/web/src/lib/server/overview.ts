@@ -10,7 +10,7 @@ import {
 	householdMembers,
 } from '@chore/db';
 import { householdStreaks } from '@chore/db/household-streaks';
-import { addDays, chorePeriodStart, localDate } from '@chore/db/recurrence';
+import { chorePeriodStart, earliestPeriodStart } from '@chore/db/recurrence';
 import type { AuthenticatedTx } from '@chore/db/rls';
 import { SCREEN_STREAK_LOOKBACK_DAYS, skipKey } from '@chore/db/streaks';
 import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
@@ -46,7 +46,6 @@ export async function loadHouseholdOverview(
 		rotationRows,
 		loopMemberRows,
 		{ today },
-		skips,
 		streaks,
 	] = await Promise.all([
 		db
@@ -80,22 +79,6 @@ export async function loadHouseholdOverview(
 			.from(choreRotationMembers)
 			.where(eq(choreRotationMembers.householdId, householdId)),
 		householdClock(householdId, now),
-		// A parent's Skip of a personal chore (SB-29) takes it off the list for
-		// its period. Only periods that can still be current matter (a weekly
-		// period is at most 7 days); bound by UTC today minus 8 so any time zone
-		// is covered without waiting on the household's own date.
-		db
-			.select({
-				choreId: choreSkips.choreId,
-				periodStart: choreSkips.periodStart,
-			})
-			.from(choreSkips)
-			.where(
-				and(
-					eq(choreSkips.householdId, householdId),
-					gte(choreSkips.periodStart, addDays(localDate('UTC', now), -8)),
-				),
-			),
 		// The same family streak (SB-28) the kids see on Today, the Rewards Shop
 		// and the Streak tab; see member-stats.ts for why the owner client can
 		// run it.
@@ -105,6 +88,20 @@ export async function loadHouseholdOverview(
 		}),
 	]);
 
+	// Only occurrence windows still open today can have a relevant skip.
+	const skipRead = db
+		.select({
+			choreId: choreSkips.choreId,
+			periodStart: choreSkips.periodStart,
+		})
+		.from(choreSkips)
+		.where(
+			and(
+				eq(choreSkips.householdId, householdId),
+				gte(choreSkips.periodStart, earliestPeriodStart(choreRows, today)),
+			),
+		);
+
 	const names = new Map(memberRows.map((m) => [m.id, m.name]));
 	const rotations = new Map(rotationRows.map((r) => [r.choreId, r]));
 	const choreById = new Map(choreRows.map((c) => [c.id, c]));
@@ -112,32 +109,32 @@ export async function loadHouseholdOverview(
 	// Today's period for each chore; a chore that doesn't occur today (a
 	// weekends chore on a weekday) isn't due, so it has no row.
 	// A skipped rotation turn has already moved on, so its loop stays listed.
-	const skipped = new Set(skips.map((s) => skipKey(s.choreId, s.periodStart)));
 	const dueChores = choreRows.flatMap((chore) => {
-		const periodStart = chorePeriodStart(chore.frequency, today);
+		const periodStart = chorePeriodStart(chore.frequency, today, chore);
 		if (!periodStart) return [];
-		if (
-			chore.type === 'personal' &&
-			skipped.has(skipKey(chore.id, periodStart))
-		) {
-			return [];
-		}
 		return [{ chore, periodStart }];
 	});
 	const choreIds = dueChores.map((d) => d.chore.id);
 
-	const [instances, stages] = choreIds.length
-		? await Promise.all([
-				db
+	const [skips, instances, stages] = await Promise.all([
+		skipRead,
+		choreIds.length
+			? db
 					.select()
 					.from(choreInstances)
 					.where(
 						and(
 							eq(choreInstances.householdId, householdId),
 							inArray(choreInstances.choreId, choreIds),
+							gte(
+								choreInstances.periodStart,
+								earliestPeriodStart(choreRows, today),
+							),
 						),
-					),
-				db
+					)
+			: Promise.resolve([]),
+		choreIds.length
+			? db
 					.select({ id: choreStages.id, choreId: choreStages.choreId })
 					.from(choreStages)
 					.where(
@@ -145,13 +142,19 @@ export async function loadHouseholdOverview(
 							eq(choreStages.householdId, householdId),
 							inArray(choreStages.choreId, choreIds),
 						),
-					),
-			])
-		: [[], []];
+					)
+			: Promise.resolve([]),
+	]);
+	const skipped = new Set(skips.map((s) => skipKey(s.choreId, s.periodStart)));
+
+	const visibleDueChores = dueChores.filter(
+		({ chore, periodStart }) =>
+			chore.type !== 'personal' || !skipped.has(skipKey(chore.id, periodStart)),
+	);
 
 	const instanceByChore = new Map(
 		instances.flatMap((i) => {
-			const due = dueChores.find((d) => d.chore.id === i.choreId);
+			const due = visibleDueChores.find((d) => d.chore.id === i.choreId);
 			return due && due.periodStart === i.periodStart
 				? [[i.choreId, i] as const]
 				: [];
@@ -217,7 +220,7 @@ export async function loadHouseholdOverview(
 	const doneCount = (instanceId: string) =>
 		progress.filter((p) => p.instanceId === instanceId).length;
 
-	const rows: ChoreStatusRow[] = dueChores.map(({ chore }) => {
+	const rows: ChoreStatusRow[] = visibleDueChores.map(({ chore }) => {
 		const instance = instanceByChore.get(chore.id) ?? null;
 		const rotation = rotations.get(chore.id) ?? null;
 		const isLoop = chore.type === 'rotation';
@@ -255,11 +258,16 @@ export async function loadHouseholdOverview(
 		else if (isLoop) status = 'active-turn';
 
 		const due = dueText({
+			today,
 			status,
 			stageProgress: total > 0 ? { done, total } : null,
 			dueLabel: chore.dueLabel,
 			dueTime: chore.dueTime,
 			frequency: chore.frequency,
+			weekdays: chore.weekdays,
+			intervalWeeks: chore.intervalWeeks,
+			anchorDate: chore.anchorDate,
+			dayOfMonth: chore.dayOfMonth,
 			dueWeekday: chore.dueWeekday,
 		});
 		const owner = isLoop
@@ -345,11 +353,16 @@ export async function loadHouseholdOverview(
 					choreId: chore.id,
 					title: chore.title,
 					handoff: handoffText({
+						today,
 						dueToday,
 						doneToday,
 						dueTime: chore.dueTime,
 						dueLabel: chore.dueLabel,
 						frequency: chore.frequency,
+						weekdays: chore.weekdays,
+						intervalWeeks: chore.intervalWeeks,
+						anchorDate: chore.anchorDate,
+						dayOfMonth: chore.dayOfMonth,
 						dueWeekday: chore.dueWeekday,
 					}),
 					dueToday,

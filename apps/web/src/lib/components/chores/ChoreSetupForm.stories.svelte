@@ -16,6 +16,7 @@
 		parameters: { layout: 'padded' },
 		args: {
 			draft: emptyDraft(),
+			defaultAnchorDate: '2026-12-02',
 			members: householdMembers,
 			onsubmit: fn(async () => {}),
 			cancelHref: '#',
@@ -98,6 +99,47 @@
 />
 
 <Story name="Editing a rotation" {template} args={{ mode: 'edit', draft: exampleDraft() }} />
+
+<Story
+	name="Selected weekdays"
+	{template}
+	args={{
+		draft: {
+			...emptyDraft(),
+			title: 'Water the plants',
+			frequency: 'custom_weekdays',
+			weekdays: 21,
+			assigneeId: 'leo',
+		},
+	}}
+/>
+<Story
+	name="Every two weeks"
+	{template}
+	args={{
+		draft: {
+			...emptyDraft(),
+			title: 'Change the sheets',
+			frequency: 'every_n_weeks',
+			intervalWeeks: 2,
+			anchorDate: '2026-12-02',
+			assigneeId: 'leo',
+		},
+	}}
+/>
+<Story
+	name="Monthly on day 31"
+	{template}
+	args={{
+		draft: {
+			...emptyDraft(),
+			title: 'Clean the fridge',
+			frequency: 'monthly',
+			dayOfMonth: 31,
+			assigneeId: 'leo',
+		},
+	}}
+/>
 
 <Story
 	name="Visual test"

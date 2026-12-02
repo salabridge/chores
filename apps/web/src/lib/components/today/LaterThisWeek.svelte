@@ -3,7 +3,7 @@
 	import type { TodayItem } from '#lib/today.js';
 
 	/**
-	 * Weekly chores due on a later day this week (SB-71), collapsed under one
+	 * Chores due on a later day in their current recurrence window, collapsed under one
 	 * heading so they don't crowd what's due today. They can already be done,
 	 * so each card links to its chore as usual.
 	 */
@@ -14,6 +14,7 @@
 	}
 
 	let { items, open = $bindable(false) }: Props = $props();
+ const hasMonthly = $derived(items.some(item => item.dueDate !== undefined));
 </script>
 
 {#snippet calendar()}
@@ -43,10 +44,10 @@
 		>
 			<span class="flex min-w-0 flex-col gap-2">
 				<span class="font-display text-[17px] font-semibold text-text-primary lg:text-[20px]">
-					Later this week
+					{hasMonthly ? 'Due later' : 'Later this week'}
 				</span>
 				<span class="text-[13px] text-text-secondary">
-					{items.length === 1 ? '1 weekly chore' : `${items.length} weekly chores`} due on a later day
+					{items.length} {hasMonthly ? (items.length === 1 ? 'chore' : 'chores') : (items.length === 1 ? 'weekly chore' : 'weekly chores')} due on a later day
 				</span>
 			</span>
 			<svg

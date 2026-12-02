@@ -24,6 +24,20 @@
 <Story name="One chore" args={{ items: weeklyDueToday.later.slice(0, 1), open: true }} />
 
 <Story
+	name="Monthly due later"
+	args={{
+		open: true,
+		items: [{
+			...weeklyDueToday.later[0],
+			choreId: 'fridge',
+			title: 'Clean the fridge',
+			subtitle: 'Due day 31',
+			dueDate: '2026-12-31',
+		}],
+	}}
+/>
+
+<Story
 	name="Visual test"
 	tags={['visual-test', '!autodocs']}
 	parameters={responsiveVisualTestParameters}

@@ -8,7 +8,7 @@ import {
 	households,
 } from '@chore/db';
 import { createCalendarToken, isCalendarToken } from '@chore/db/calendar-token';
-import { addDays, localDate } from '@chore/db/recurrence';
+import { addDays, earliestPeriodStart, localDate } from '@chore/db/recurrence';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import {
 	buildCalendar,
@@ -109,6 +109,10 @@ export async function loadCalendarFeed(
 				description: chores.description,
 				type: chores.type,
 				frequency: chores.frequency,
+				weekdays: chores.weekdays,
+				intervalWeeks: chores.intervalWeeks,
+				anchorDate: chores.anchorDate,
+				dayOfMonth: chores.dayOfMonth,
 				dueTime: chores.dueTime,
 				dueLabel: chores.dueLabel,
 				dueWeekday: chores.dueWeekday,
@@ -149,7 +153,7 @@ export async function loadCalendarFeed(
 		type: c.type as CalendarChore['type'],
 	}));
 	const choreIds = feedChores.map((c) => c.id);
-	// A weekly chore's Monday can be up to six days before the window starts.
+	// Include only the occurrence windows overlapping the feed.
 	const instances = choreIds.length
 		? await db
 				.select({
@@ -164,7 +168,10 @@ export async function loadCalendarFeed(
 						inArray(choreInstances.choreId, choreIds),
 						gte(
 							choreInstances.periodStart,
-							addDays(today, -CALENDAR_LOOKBACK_DAYS - 7),
+							earliestPeriodStart(
+								choreRows,
+								addDays(today, -CALENDAR_LOOKBACK_DAYS),
+							),
 						),
 						lte(
 							choreInstances.periodStart,

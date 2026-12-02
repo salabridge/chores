@@ -5,7 +5,7 @@ import {
 	chores,
 } from '@chore/db';
 import { householdStreaks } from '@chore/db/household-streaks';
-import { addDays, chorePeriodStart } from '@chore/db/recurrence';
+import { chorePeriodStart } from '@chore/db/recurrence';
 import type { AuthenticatedTx } from '@chore/db/rls';
 import { SCREEN_STREAK_LOOKBACK_DAYS, skipKey } from '@chore/db/streaks';
 import { and, eq, gte, isNull } from 'drizzle-orm';
@@ -31,25 +31,35 @@ export async function openChoresFor(
 	member: { id: string; householdId: string },
 	today: string,
 ): Promise<SuggestedChore[]> {
-	// One round trip: the instance read is already bounded by the household
-	// and the last week, so it doesn't need to wait for the due chore ids.
-	const since = addDays(today, -7);
-	const [rows, instances, skips] = await Promise.all([
-		db
-			.select({
-				id: chores.id,
-				title: chores.title,
-				type: chores.type,
-				frequency: chores.frequency,
-				assignedMemberId: chores.assignedMemberId,
-			})
-			.from(chores)
-			.where(
-				and(
-					eq(chores.householdId, member.householdId),
-					isNull(chores.archivedAt),
-				),
+	const rows = await db
+		.select({
+			id: chores.id,
+			title: chores.title,
+			type: chores.type,
+			frequency: chores.frequency,
+			weekdays: chores.weekdays,
+			intervalWeeks: chores.intervalWeeks,
+			anchorDate: chores.anchorDate,
+			dayOfMonth: chores.dayOfMonth,
+			assignedMemberId: chores.assignedMemberId,
+		})
+		.from(chores)
+		.where(
+			and(
+				eq(chores.householdId, member.householdId),
+				isNull(chores.archivedAt),
 			),
+		);
+	const due = rows.flatMap((chore) => {
+		const periodStart = chorePeriodStart(chore.frequency, today, chore);
+		return periodStart ? [{ chore, periodStart }] : [];
+	});
+	if (due.length === 0) return [];
+	const since = due.reduce(
+		(min, d) => (d.periodStart < min ? d.periodStart : min),
+		today,
+	);
+	const [instances, skips] = await Promise.all([
 		// At most one open approved completion per instance (partial unique
 		// index), so the join can't fan out. A favour waiting for an OK (SB-79)
 		// isn't done yet.
@@ -89,12 +99,6 @@ export async function openChoresFor(
 				),
 			),
 	]);
-
-	const due = rows.flatMap((chore) => {
-		const periodStart = chorePeriodStart(chore.frequency, today);
-		return periodStart ? [{ chore, periodStart }] : [];
-	});
-	if (due.length === 0) return [];
 
 	const done = new Set(
 		instances.flatMap((i) => (i.completionId ? [i.id] : [])),

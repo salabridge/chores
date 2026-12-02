@@ -1,17 +1,19 @@
+import type { ChoreFrequency as Frequency } from '@chore/db/schema';
 // What the Today screen (SB-39) shows, as plain data that the server load, the
 // components and the tests share. No server imports here: this file is bundled
 // into the client.
 
-import { choreDueDate, dueDayState } from '@chore/db/recurrence';
+import {
+	addDays,
+	choreDueDate,
+	dueDayState,
+	isoWeekday,
+	type RecurrenceParams,
+} from '@chore/db/recurrence';
 import { doneByText, possessive } from './favour.ts';
 import { formatTime, plural } from './overview.ts';
 import type { StreakWeek } from './streak.ts';
-import {
-	type DueDayState,
-	dueDayText,
-	type IsoWeekday,
-	isIsoWeekday,
-} from './weekdays.ts';
+import { type DueDayState, dueDayText, type IsoWeekday } from './weekdays.ts';
 
 export type TodayStatus =
 	| 'in-progress'
@@ -36,6 +38,8 @@ export interface TodayItem {
 	myTurn: boolean;
 	/** Where the card links to. */
 	href: string;
+	/** Calendar due date for monthly items, including upcoming months. */
+	dueDate?: string;
 }
 
 /**
@@ -97,8 +101,6 @@ export interface TodayData {
 	week: StreakWeek;
 }
 
-type Frequency = 'daily' | 'weekly' | 'weekends';
-
 /**
  * The day a weekly chore is due this week (SB-71) and how today relates to
  * it. Null for chores without one, which are due any time in their period.
@@ -106,6 +108,8 @@ type Frequency = 'daily' | 'weekly' | 'weekends';
 export interface DueDay {
 	weekday: IsoWeekday;
 	state: DueDayState;
+	label?: string;
+	date?: string;
 }
 
 /**
@@ -113,19 +117,29 @@ export interface DueDay {
  * `today` (both household-local dates), or null when it has none.
  */
 export function dueDayFor(
-	chore: { frequency: Frequency; dueWeekday: number | null },
+	chore: RecurrenceParams & { frequency: Frequency; dueWeekday: number | null },
 	periodStart: string,
 	today: string,
 ): DueDay | null {
-	if (!isIsoWeekday(chore.dueWeekday)) return null;
-	const dueDate = choreDueDate(chore.frequency, periodStart, chore.dueWeekday);
+	const dueDate = choreDueDate(
+		chore.frequency,
+		periodStart,
+		chore.dueWeekday,
+		chore,
+	);
 	return dueDate
-		? { weekday: chore.dueWeekday, state: dueDayState(today, dueDate) }
+		? {
+				weekday: isoWeekday(dueDate),
+				state: dueDayState(today, dueDate),
+				...(chore.frequency === 'monthly'
+					? { date: dueDate, label: `day ${Number(dueDate.slice(8))}` }
+					: {}),
+			}
 		: null;
 }
 
 /** A personal chore due today to the viewer, as the server found it. */
-export interface PersonalFacts {
+export interface PersonalFacts extends RecurrenceParams {
 	choreId: string;
 	title: string;
 	points: number;
@@ -141,7 +155,7 @@ export interface PersonalFacts {
 }
 
 /** An open chore of another member, as the server found it (SB-75). */
-export interface HelpOutFacts {
+export interface HelpOutFacts extends RecurrenceParams {
 	kind: 'personal' | 'rotation';
 	choreId: string;
 	title: string;
@@ -200,7 +214,11 @@ export function sortTodayItems(items: readonly TodayItem[]): TodayItem[] {
 
 /** "Due Thu", "Was due Thu", or null without a due day. */
 const dueDayPart = (due: DueDay | null) =>
-	due ? dueDayText(due.state, due.weekday) : null;
+	due
+		? due.label && due.state !== 'today'
+			? `${due.state === 'overdue' ? 'Was due' : 'Due'} ${due.label}`
+			: dueDayText(due.state, due.weekday)
+		: null;
 
 const isOverdue = (due: DueDay | null) => due?.state === 'overdue';
 
@@ -215,6 +233,8 @@ function dueText(
 	}
 	if (f.dueLabel) return `Due ${f.dueLabel}`;
 	if (f.dueTime) return `Due by ${formatTime(f.dueTime)}`;
+	if (f.frequency === 'monthly') return 'Due this month';
+	if (f.frequency === 'every_n_weeks') return 'Due this period';
 	if (f.frequency === 'weekly') return 'Due this week';
 	if (f.frequency === 'weekends') return 'Due this weekend';
 	return 'Due today';
@@ -255,6 +275,7 @@ export function personalItem(f: PersonalFacts): TodayItem {
 	return {
 		choreId: f.choreId,
 		title: f.title,
+		...(f.due?.date ? { dueDate: f.due.date } : {}),
 		subtitle: personalSubtitle(f),
 		points: f.completed ? null : f.points,
 		status: f.completed
@@ -274,6 +295,7 @@ export function rotationItem(f: RotationFacts, viewerId: string): TodayItem {
 	const base = {
 		choreId: f.choreId,
 		title: f.title,
+		...(f.due?.date ? { dueDate: f.due.date } : {}),
 		href: choreHref(f.choreId),
 	};
 	if (f.completed) {
@@ -341,6 +363,7 @@ export function helpOutItem(f: HelpOutFacts): HelpOutItem {
 	return {
 		choreId: f.choreId,
 		title: f.title,
+		...(f.due?.date ? { dueDate: f.due.date } : {}),
 		ownerId: f.ownerId,
 		ownerName: f.ownerName,
 		subtitle: helpOutSubtitle(f),
@@ -395,7 +418,7 @@ export function summarize(
 }
 
 /**
- * A weekly chore that isn't due until a later day this week and isn't done
+ * A chore that isn't due until a later day in its window and isn't done
  * yet. It goes in the collapsed "Later this week" group instead of today's
  * lists (SB-71). One done early stays in today's list as completed.
  */
@@ -421,18 +444,29 @@ export function buildToday(input: {
 			.filter((f) => !isLater(f))
 			.map((r) => rotationItem(r, input.member.id)),
 	);
-	// By day, then title, personal and rotations mixed.
+	// By calendar date, then title, personal and rotations mixed.
+	const monday = input.week.days[0]?.date;
+	const upcomingDate = (due: DueDay | null) =>
+		due?.date ??
+		(monday
+			? addDays(monday, (due?.weekday ?? 1) - 1)
+			: String(due?.weekday ?? 0));
 	const later = [
 		...input.personal
 			.filter(isLater)
-			.map((f) => ({ day: f.due?.weekday ?? 0, item: personalItem(f) })),
+			.map((f) => ({ date: upcomingDate(f.due), item: personalItem(f) })),
 		...input.rotations.filter(isLater).map((f) => ({
-			day: f.due?.weekday ?? 0,
+			date: upcomingDate(f.due),
 			item: rotationItem(f, input.member.id),
 		})),
 	]
-		.sort((a, b) => a.day - b.day || a.item.title.localeCompare(b.item.title))
+		.sort(
+			(a, b) =>
+				a.date.localeCompare(b.date) ||
+				a.item.title.localeCompare(b.item.title),
+		)
 		.map(({ item }) => item);
+
 	return {
 		member: input.member,
 		points: input.points,

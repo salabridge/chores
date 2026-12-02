@@ -72,6 +72,7 @@ async function load(householdId: string, choreId: string): Promise<Loaded> {
 	const periodStart = chorePeriodStart(
 		chore.frequency,
 		await householdToday(householdId),
+		chore,
 	);
 
 	let holderId: string | null = null;

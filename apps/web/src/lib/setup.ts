@@ -289,7 +289,7 @@ export interface StarterChore {
 	id: string;
 	title: string;
 	points: number;
-	frequency: Frequency;
+	frequency: Extract<Frequency, 'daily' | 'weekly' | 'weekends'>;
 }
 
 export const STARTER_CHORES: readonly StarterChore[] = [

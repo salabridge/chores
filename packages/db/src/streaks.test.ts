@@ -389,3 +389,135 @@ test('a weekly chore with a due day still counts for its whole week (SB-71)', ()
 		[['2026-10-11', 'done']],
 	);
 });
+
+test('selected weekdays bridge unscheduled days but a missed occurrence breaks both streaks', () => {
+	const dates = duePeriods(
+		'custom_weekdays',
+		'2026-12-01',
+		'2026-12-01',
+		'2026-12-07',
+		{ weekdays: 21 },
+	);
+	assert.deepEqual(
+		dates.map(([start]) => start),
+		['2026-12-02', '2026-12-04', '2026-12-07'],
+	);
+	const chores = dates.map(([, date]) => done('a', date));
+	assert.equal(personalStreak(chores, 'a', '2026-12-08').days, 3);
+	assert.equal(familyStreak(chores, ['a'], '2026-12-08').days, 3);
+	chores[1] = missed('a', '2026-12-04');
+	assert.equal(personalStreak(chores, 'a', '2026-12-08').days, 1);
+	assert.equal(familyStreak(chores, ['a'], '2026-12-08').days, 1);
+});
+
+test('N-week streaks ignore intervening days and off-weeks, including a future anchor', () => {
+	const params = { intervalWeeks: 2, anchorDate: '2026-11-02' };
+	assert.deepEqual(
+		duePeriods(
+			'every_n_weeks',
+			'2026-11-02',
+			'2026-11-01',
+			'2026-12-01',
+			params,
+		),
+		[
+			['2026-11-02', '2026-11-15'],
+			['2026-11-16', '2026-11-29'],
+		],
+	);
+	const rows = resolveDueChores({
+		chores: [
+			{
+				id: 'n',
+				frequency: 'every_n_weeks',
+				...params,
+				assignedMemberId: 'a',
+				createdAt: new Date('2026-11-02T12:00:00Z'),
+			},
+		],
+		instances: [
+			{
+				id: 'i1',
+				choreId: 'n',
+				periodStart: '2026-11-02',
+				assignedMemberId: 'a',
+			},
+			{
+				id: 'i2',
+				choreId: 'n',
+				periodStart: '2026-11-16',
+				assignedMemberId: 'a',
+			},
+		],
+		completions: [
+			{ instanceId: 'i1', completedAt: new Date('2026-11-03T12:00:00Z') },
+			{ instanceId: 'i2', completedAt: new Date('2026-11-27T12:00:00Z') },
+		],
+		timeZone: 'UTC',
+		from: '2026-11-01',
+		today: '2026-12-01',
+	});
+	assert.deepEqual(rows, [done('a', '2026-11-15'), done('a', '2026-11-29')]);
+	assert.equal(personalStreak(rows, 'a', '2026-12-01').days, 2);
+	assert.equal(familyStreak(rows, ['a'], '2026-12-01').days, 2);
+	assert.deepEqual(
+		duePeriods('every_n_weeks', '2026-11-01', '2026-11-01', '2026-12-01', {
+			...params,
+			anchorDate: '2027-01-01',
+		}),
+		[],
+	);
+});
+
+test('monthly misses happen once at month-end, and completions after the due day still count', () => {
+	const base = {
+		chores: [
+			{
+				id: 'm',
+				frequency: 'monthly' as const,
+				dayOfMonth: 15,
+				assignedMemberId: 'a',
+				createdAt: new Date('2028-01-10T12:00:00Z'),
+			},
+		],
+		instances: [
+			{
+				id: 'i1',
+				choreId: 'm',
+				periodStart: '2028-01-01',
+				assignedMemberId: 'a',
+			},
+			{
+				id: 'i2',
+				choreId: 'm',
+				periodStart: '2028-02-01',
+				assignedMemberId: 'a',
+			},
+		],
+		completions: [
+			{ instanceId: 'i1', completedAt: new Date('2028-01-31T12:00:00Z') },
+			{ instanceId: 'i2', completedAt: new Date('2028-02-29T12:00:00Z') },
+		],
+		timeZone: 'UTC',
+		from: '2028-01-01',
+		today: '2028-03-05',
+	};
+	const rows = resolveDueChores(base);
+	assert.deepEqual(rows, [done('a', '2028-01-31'), done('a', '2028-02-29')]);
+	assert.equal(personalStreak(rows, 'a', base.today).days, 2);
+	const missing = resolveDueChores({
+		...base,
+		completions: base.completions.slice(0, 1),
+	});
+	assert.deepEqual(missing, [
+		done('a', '2028-01-31'),
+		missed('a', '2028-02-29'),
+	]);
+	assert.equal(personalStreak(missing, 'a', base.today).days, 0);
+	const skip = resolveDueChores({
+		...base,
+		completions: base.completions.slice(0, 1),
+		skippedPeriods: new Set([skipKey('m', '2028-02-01')]),
+	});
+	assert.equal(personalStreak(skip, 'a', base.today).days, 1);
+});

@@ -125,7 +125,7 @@
 {/if}
 
 <div class="grid items-start gap-32 xl:grid-cols-[minmax(0,1fr)_420px]">
-	<ChoreSetupForm bind:draft members={data.members} {onsubmit} cancelHref="/overview" />
+	<ChoreSetupForm defaultAnchorDate={data.defaultAnchorDate} bind:draft members={data.members} {onsubmit} cancelHref="/overview" />
 	<aside class="min-w-0" aria-label="Eligibility Setup">
 		<ChoreEligibilityPanel {draft} members={data.members} active={eligibilityStep} onsave={saveRotation} />
 	</aside>
