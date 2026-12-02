@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	choreToDraft,
-	FREQUENCY_LOCKED_MESSAGE,
 	STALE_CHORE_MESSAGE,
 	toUpdateInput,
 } from '../chore-creator.ts';
@@ -82,19 +81,13 @@ const stageRows = [
 	{ id: S3, title: 'Vacuum', hint: null, points: 0, position: 3 },
 ];
 
-/**
- * Queues what the code reads: the chore, its stages, the "done this period"
- * lookup (only when the frequency changes, so only when `done` is given), then
- * (personal) the assignee.
- */
+/** Queues the chore, its stages, and the personal chore's assignee. */
 function saved(
 	chore: Record<string, unknown> = {},
 	stages = stageRows,
 	assignee: { id: string } | null = { id: 'leo' },
-	done?: boolean,
 ) {
 	mocks.queue.push([choreRow(chore)], stages);
-	if (done !== undefined) mocks.queue.push(done ? [{ id: 'completion' }] : []);
 	if (choreRow(chore).type === 'personal') {
 		mocks.queue.push(assignee ? [assignee] : []);
 	}
@@ -124,7 +117,7 @@ beforeEach(() => {
 
 describe('updateChoreFromInput', () => {
 	it('updates the chore row alone when only its fields change', async () => {
-		saved({}, stageRows, { id: 'leo' }, false);
+		saved({}, stageRows, { id: 'leo' });
 		const { id } = await updateChoreFromInput(
 			actor,
 			input((d) => {
@@ -318,24 +311,17 @@ describe('changing frequency', () => {
 		d.frequency = 'weekly';
 	};
 
-	it('is refused when the chore is done this period, writing nothing', async () => {
-		saved({}, stageRows, { id: 'leo' }, true);
-		const error = await updateChoreFromInput(
-			actor,
-			input((d) => {
-				weekly(d);
-				d.title = 'Renamed too';
-			}),
-		).catch((e) => e);
-		expect(error).toBeInstanceOf(ChoreError);
-		expect(error.message).toBe(FREQUENCY_LOCKED_MESSAGE);
-		expect(error.status).toBe(409);
-		// The whole save is refused, so the rename didn't apply either.
-		expect(mocks.batch).not.toHaveBeenCalled();
+	it('schedules frequency changes without querying or refusing existing completions', async () => {
+		saved({}, stageRows, { id: 'leo' });
+		await updateChoreFromInput(actor, input(weekly));
+		expect(sent()[0].set).toMatchObject({
+			frequency: 'weekly',
+			frequencyHistory: [expect.objectContaining({ frequency: 'daily' })],
+		});
 	});
 
 	it('is allowed when the chore is not done yet', async () => {
-		saved({}, stageRows, { id: 'leo' }, false);
+		saved({}, stageRows, { id: 'leo' });
 		await updateChoreFromInput(actor, input(weekly));
 		expect(sent()[0].set).toMatchObject({ frequency: 'weekly' });
 	});
@@ -352,15 +338,15 @@ describe('changing frequency', () => {
 		expect(sent()[0].set).toMatchObject({ title: 'Renamed', points: 20 });
 	});
 
-	it('reports the done message when a completion lands after the check', async () => {
-		saved({}, stageRows, { id: 'leo' }, false);
-		// The guarded update matches nothing, and the chore row itself is unchanged.
+	it('reports a stale save when the optimistic update loses a race', async () => {
+		saved();
 		mocks.batch.mockResolvedValue([[]]);
-		mocks.queue.push([choreRow()], stageRows);
-		const error = await updateChoreFromInput(actor, input(weekly)).catch(
-			(e) => e,
-		);
-		expect(error.message).toBe(FREQUENCY_LOCKED_MESSAGE);
+		await expect(
+			updateChoreFromInput(actor, input(weekly)),
+		).rejects.toMatchObject({
+			message: STALE_CHORE_MESSAGE,
+			status: 409,
+		});
 	});
 });
 
@@ -378,12 +364,7 @@ describe('due weekday (SB-71)', () => {
 	});
 
 	it('clears the due day when the chore stops being weekly, whatever was sent', async () => {
-		saved(
-			{ frequency: 'weekly', dueWeekday: 4 },
-			stageRows,
-			{ id: 'leo' },
-			false,
-		);
+		saved({ frequency: 'weekly', dueWeekday: 4 }, stageRows, { id: 'leo' });
 		// A request that skipped the form's own clearing.
 		await updateChoreFromInput(actor, {
 			...input((d) => {
@@ -411,21 +392,26 @@ describe('due weekday (SB-71)', () => {
 });
 
 describe('repeat parameter edits', () => {
-	it('locks an interval change while the current occurrence is done', async () => {
+	it('defers an interval change even when the current occurrence is done', async () => {
 		const schedule = {
 			frequency: 'every_n_weeks',
 			intervalWeeks: 2,
 			anchorDate: '2026-10-05',
 		};
-		saved(schedule, stageRows, { id: 'leo' }, true);
-		const next = input((d) => {
-			Object.assign(d, schedule, { intervalWeeks: 3 });
+		saved(schedule, stageRows, { id: 'leo' });
+		await updateChoreFromInput(
+			actor,
+			input((d) => Object.assign(d, schedule, { intervalWeeks: 3 })),
+		);
+		expect(sent()[0].set).toMatchObject({
+			intervalWeeks: 3,
+			frequencyHistory: [
+				expect.objectContaining({
+					frequency: 'every_n_weeks',
+					intervalWeeks: 2,
+				}),
+			],
 		});
-		await expect(updateChoreFromInput(actor, next)).rejects.toMatchObject({
-			message: FREQUENCY_LOCKED_MESSAGE,
-			status: 409,
-		});
-		expect(mocks.batch).not.toHaveBeenCalled();
 	});
 	it('clears recurrence parameters when changing frequency', async () => {
 		saved({ frequency: 'custom_weekdays', weekdays: 21 });

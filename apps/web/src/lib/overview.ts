@@ -3,8 +3,10 @@ import {
 	choreDueDate,
 	chorePeriodStart,
 	isoWeekday,
+	nextPeriodBoundary,
 	periodEnd,
 	type RecurrenceParams,
+	scheduleAt,
 } from '@chore/db/recurrence';
 import type { ChoreFrequency } from '@chore/db/schema';
 // What the Household Overview (SB-46) shows, as plain data that the server
@@ -235,6 +237,19 @@ export function handoffText(
 		dueWeekday?: number | null;
 	},
 ): string {
+	if (input.frequencyHistory?.length) {
+		if (input.doneToday || !input.dueToday) {
+			let next = nextPeriodBoundary(input.frequency, input.today, input);
+			while (!chorePeriodStart(input.frequency, next, input))
+				next = addDays(next, 1);
+			return `Next handoff ${calendarDateLabel(next)}`;
+		}
+		return handoffText({
+			...input,
+			...scheduleAt(input.frequency, input.today, input),
+		});
+	}
+
 	if (
 		!input.dueToday &&
 		['custom_weekdays', 'every_n_weeks', 'monthly'].includes(input.frequency)

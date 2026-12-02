@@ -10,7 +10,11 @@ import {
 	householdMembers,
 } from '@chore/db';
 import { householdStreaks } from '@chore/db/household-streaks';
-import { chorePeriodStart, earliestPeriodStart } from '@chore/db/recurrence';
+import {
+	chorePeriodStart,
+	earliestPeriodStart,
+	scheduleAt,
+} from '@chore/db/recurrence';
 import type { AuthenticatedTx } from '@chore/db/rls';
 import { SCREEN_STREAK_LOOKBACK_DAYS, skipKey } from '@chore/db/streaks';
 import { and, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
@@ -263,12 +267,12 @@ export async function loadHouseholdOverview(
 			stageProgress: total > 0 ? { done, total } : null,
 			dueLabel: chore.dueLabel,
 			dueTime: chore.dueTime,
-			frequency: chore.frequency,
 			weekdays: chore.weekdays,
 			intervalWeeks: chore.intervalWeeks,
 			anchorDate: chore.anchorDate,
 			dayOfMonth: chore.dayOfMonth,
 			dueWeekday: chore.dueWeekday,
+			...scheduleAt(chore.frequency, today, chore),
 		});
 		const owner = isLoop
 			? (rotation?.scopeLabel ?? 'Household rotation')
@@ -359,6 +363,7 @@ export async function loadHouseholdOverview(
 						dueTime: chore.dueTime,
 						dueLabel: chore.dueLabel,
 						frequency: chore.frequency,
+						frequencyHistory: chore.frequencyHistory,
 						weekdays: chore.weekdays,
 						intervalWeeks: chore.intervalWeeks,
 						anchorDate: chore.anchorDate,

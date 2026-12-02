@@ -84,6 +84,7 @@ export async function householdStreaks(
 			.select({
 				id: chores.id,
 				frequency: chores.frequency,
+				frequencyHistory: chores.frequencyHistory,
 				weekdays: chores.weekdays,
 				intervalWeeks: chores.intervalWeeks,
 				anchorDate: chores.anchorDate,

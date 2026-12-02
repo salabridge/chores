@@ -5,7 +5,6 @@
 		type ChoreKind,
 		emptyStage,
 		FREQUENCIES,
-		FREQUENCY_LOCKED_MESSAGE,
 		type Frequency,
 		frequencyLabel,
 		frequencySummary,
@@ -56,11 +55,6 @@
 		 * rotation's members stay in the Rotation Builder.
 		 */
 		mode?: 'create' | 'edit';
-		/**
-		 * Edit mode: the chore is done for this period, so how often it repeats
-		 * can't change until it resets (SB-65 is the proper fix).
-		 */
-		frequencyLocked?: boolean;
 		/** Household-local date used when choosing an N-week schedule. */
 		defaultAnchorDate?: string;
 	}
@@ -72,7 +66,6 @@
 		cancelHref,
 		pending = false,
 		mode = 'create',
-		frequencyLocked = false,
 		defaultAnchorDate,
 	}: Props = $props();
 
@@ -326,24 +319,22 @@
 			<span class="text-[13px] font-semibold text-text-primary">Frequency</span>
 			<ChoiceChips
 				label="Frequency"
-				disabled={frequencyLocked}
 				options={FREQUENCIES.map((value) => ({ value, label: frequencyLabel(value) }))}
 				bind:value={() => draft.frequency, setFrequency}
 			/>
-			{#if frequencyLocked}
-				<p class="text-[13px] text-text-secondary" data-testid="frequency-locked">
-					{FREQUENCY_LOCKED_MESSAGE}
+			{#if mode === 'edit'}
+				<p class="text-[13px] text-text-secondary" data-testid="frequency-change-hint">
+					Frequency changes start after the current period ends.
 				</p>
 			{/if}
 		</div>
 		{#if draft.frequency === 'custom_weekdays'}
-			<WeekdayMultiSelect bind:value={draft.weekdays} disabled={frequencyLocked} />
+			<WeekdayMultiSelect bind:value={draft.weekdays} />
 		{:else if draft.frequency === 'every_n_weeks'}
 			<WeekIntervalPicker
 				bind:value={draft.intervalWeeks}
 				bind:anchorDate={draft.anchorDate}
 				today={defaultAnchorDate}
-				disabled={frequencyLocked}
 			/>
 		{:else if draft.frequency === 'monthly'}
 			<MonthDayPicker bind:value={draft.dayOfMonth} />

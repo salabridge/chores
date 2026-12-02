@@ -10,7 +10,11 @@ import {
 	householdMembers,
 } from '@chore/db';
 import { householdStreaks } from '@chore/db/household-streaks';
-import { chorePeriodStart, earliestPeriodStart } from '@chore/db/recurrence';
+import {
+	chorePeriodStart,
+	earliestPeriodStart,
+	scheduleAt,
+} from '@chore/db/recurrence';
 import type { AuthenticatedTx } from '@chore/db/rls';
 import { rotationTurns } from '@chore/db/rotation';
 import { SCREEN_STREAK_LOOKBACK_DAYS, skipKey } from '@chore/db/streaks';
@@ -208,7 +212,11 @@ export async function loadToday(
 	const personal: PersonalFacts[] = [];
 	const rotations: RotationFacts[] = [];
 	const helpOut: HelpOutFacts[] = [];
-	for (const { chore, periodStart } of dueChores) {
+	for (const { chore: storedChore, periodStart } of dueChores) {
+		const chore = {
+			...storedChore,
+			...scheduleAt(storedChore.frequency, clock.today, storedChore),
+		};
 		const instance = instanceByChore.get(chore.id);
 		// Done means approved. A favour waiting for an OK (SB-79) isn't done
 		// yet, but nobody else can do it either, so it isn't offered under Help
@@ -233,6 +241,7 @@ export async function loadToday(
 						ownerId: owner,
 						ownerName,
 						frequency: chore.frequency,
+						frequencyHistory: chore.frequencyHistory,
 						weekdays: chore.weekdays,
 						intervalWeeks: chore.intervalWeeks,
 						anchorDate: chore.anchorDate,
@@ -250,6 +259,7 @@ export async function loadToday(
 				title: chore.title,
 				points: chore.points,
 				frequency: chore.frequency,
+				frequencyHistory: chore.frequencyHistory,
 				weekdays: chore.weekdays,
 				intervalWeeks: chore.intervalWeeks,
 				anchorDate: chore.anchorDate,
@@ -289,6 +299,7 @@ export async function loadToday(
 					ownerId: holder.memberId,
 					ownerName: holderName,
 					frequency: chore.frequency,
+					frequencyHistory: chore.frequencyHistory,
 					weekdays: chore.weekdays,
 					intervalWeeks: chore.intervalWeeks,
 					anchorDate: chore.anchorDate,

@@ -88,8 +88,8 @@ const member = (memberId: string, name: string, position: number) => ({
 });
 
 /** The chore, its rotation (Leo's turn) and the loop. */
-function queueRotation() {
-	mocks.queue.push([chore]);
+function queueRotation(over: Record<string, unknown> = {}) {
+	mocks.queue.push([{ ...chore, ...over }]);
 	mocks.queue.push([
 		{ choreId: CHORE, currentMemberId: 'leo', lastCompletedMemberId: 'mia' },
 	]);
@@ -122,6 +122,38 @@ describe('completeRotationTurn (SB-74)', () => {
 			],
 		},
 	];
+
+	it.each([
+		[
+			'pending weekly to daily',
+			{
+				frequency: 'daily',
+				frequencyHistory: [{ frequency: 'weekly', until: '2026-10-12' }],
+			},
+			'2026-10-05',
+		],
+		[
+			'effective daily to weekly',
+			{
+				frequency: 'weekly',
+				frequencyHistory: [{ frequency: 'daily', until: '2026-10-06' }],
+			},
+			'2026-10-06',
+		],
+	])(
+		'uses the correct instance for turn advancement: %s',
+		async (_name, schedule, expected) => {
+			queueRotation(schedule);
+			mocks.queue.push([{ id: INSTANCE, assignedMemberId: 'leo' }]);
+			mocks.batch.mockResolvedValue(done);
+			await completeRotationTurn(state('leo'), CHORE);
+			expect(mocks.inserts).toEqual([
+				expect.objectContaining({ periodStart: expected }),
+			]);
+			const queries = mocks.batch.mock.calls[0][0] as { sql: string }[];
+			expect(queries[1].sql).toContain('complete_chore_instance');
+		},
+	);
 
 	it('passes no doer when the turn-holder completes their turn', async () => {
 		queueRotation();

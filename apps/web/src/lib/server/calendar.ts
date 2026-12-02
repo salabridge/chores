@@ -109,6 +109,7 @@ export async function loadCalendarFeed(
 				description: chores.description,
 				type: chores.type,
 				frequency: chores.frequency,
+				frequencyHistory: chores.frequencyHistory,
 				weekdays: chores.weekdays,
 				intervalWeeks: chores.intervalWeeks,
 				anchorDate: chores.anchorDate,
