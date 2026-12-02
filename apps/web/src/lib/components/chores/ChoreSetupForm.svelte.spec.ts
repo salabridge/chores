@@ -374,3 +374,17 @@ describe('new repeat controls', () => {
 		});
 	});
 });
+
+it('submits null when the parent clears a monthly due day', async () => {
+	const onsubmit = setup({
+		...emptyDraft(),
+		title: 'Fridge',
+		assigneeId: 'leo',
+		frequency: 'monthly',
+		dayOfMonth: 31,
+	});
+	await page.getByRole('combobox', { name: 'Due on' }).selectOptions('');
+	await page.getByRole('button', { name: 'Create Chore' }).click();
+	await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledOnce());
+	expect(onsubmit.mock.calls[0][0]).toMatchObject({ dayOfMonth: null });
+});

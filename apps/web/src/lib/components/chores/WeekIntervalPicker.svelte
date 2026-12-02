@@ -1,12 +1,21 @@
 <script lang="ts">
+	import { anchorDateBounds, localDate } from '@chore/db/recurrence';
+
 	interface Props {
 		value?: number | null;
 		anchorDate?: string | null;
 		disabled?: boolean;
+		today?: string;
 	}
 
-	let { value = $bindable(), anchorDate = $bindable(), disabled = false }: Props = $props();
+	let {
+		value = $bindable(),
+		anchorDate = $bindable(),
+		disabled = false,
+		today = localDate('UTC'),
+	}: Props = $props();
 	const id = $props.id();
+	const bounds = $derived(anchorDateBounds(today));
 </script>
 
 <fieldset class="flex flex-col gap-12 text-[13px] text-text-primary" {disabled}>
@@ -42,6 +51,8 @@
 		<input
 			class="rounded-[10px] border border-border-subtle bg-surface-default px-12 py-8 font-normal"
 			type="date"
+			min={bounds.min}
+			max={bounds.max}
 			bind:value={anchorDate}
 		/>
 	</label>

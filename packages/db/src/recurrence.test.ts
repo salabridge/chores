@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	addDays,
+	anchorDateBounds,
 	choreDueDate,
 	chorePeriodStart,
 	dueDayState,
+	earliestPeriodStart,
 	isIsoWeekday,
 	isoWeekday,
 	localDate,
+	periodEnd,
 	previousPeriodStart,
+	recurrenceError,
+	recurrenceFor,
 } from './recurrence.ts';
 
 // 2026-10-01 is a Thursday; 2026-10-03/04 are Saturday/Sunday.
@@ -166,8 +171,8 @@ test('monthly periods and optional due dates clamp across leap years and Decembe
 			due,
 		);
 	}
-	assert.equal(previousPeriodStart('monthly', '2027-01-01'), '2026-12-01');
-	assert.equal(choreDueDate('monthly', '2026-02-01', null), null);
+	assert.equal(previousPeriodStart('monthly', '2027-01-01', {}), '2026-12-01');
+	assert.equal(choreDueDate('monthly', '2026-02-01', null, {}), null);
 	assert.equal(
 		choreDueDate('monthly', '2026-02-01', null, { dayOfMonth: 15 }),
 		'2026-02-15',
@@ -177,3 +182,117 @@ test('monthly periods and optional due dates clamp across leap years and Decembe
 		RangeError,
 	);
 });
+
+test('read bounds use only the household schedules overlapping the requested date', () => {
+	const date = '2026-12-02';
+	assert.equal(earliestPeriodStart([], date), date);
+	assert.equal(
+		earliestPeriodStart(
+			[{ frequency: 'daily' }, { frequency: 'custom_weekdays', weekdays: 2 }],
+			date,
+		),
+		date,
+	);
+	assert.equal(
+		earliestPeriodStart([{ frequency: 'weekly' }], date),
+		'2026-11-30',
+	);
+	assert.equal(
+		earliestPeriodStart([{ frequency: 'monthly' }], date),
+		'2026-12-01',
+	);
+	assert.equal(
+		earliestPeriodStart(
+			[
+				{
+					frequency: 'every_n_weeks',
+					intervalWeeks: 3,
+					anchorDate: '2026-11-16',
+				},
+			],
+			date,
+		),
+		'2026-11-16',
+	);
+	assert.equal(
+		earliestPeriodStart(
+			[
+				{
+					frequency: 'every_n_weeks',
+					intervalWeeks: 52,
+					anchorDate: '2026-01-05',
+				},
+			],
+			date,
+		),
+		'2026-01-05',
+	);
+	assert.equal(
+		earliestPeriodStart(
+			[
+				{
+					frequency: 'every_n_weeks',
+					intervalWeeks: 52,
+					anchorDate: '2027-01-04',
+				},
+			],
+			date,
+		),
+		date,
+	);
+});
+
+test('input bounds catch distant years without expiring saved recurrence anchors', () => {
+	const params = { intervalWeeks: 2, anchorDate: '2062-12-02' };
+	assert.match(
+		recurrenceError('every_n_weeks', params, '2026-12-02') ?? '',
+		/52 weeks ahead/,
+	);
+	const { min, max } = anchorDateBounds('2026-12-02');
+	for (const anchorDate of [min, max])
+		assert.equal(
+			recurrenceError('every_n_weeks', { ...params, anchorDate }, '2026-12-02'),
+			null,
+		);
+	for (const anchorDate of [addDays(min, -1), addDays(max, 1)])
+		assert.ok(
+			recurrenceError('every_n_weeks', { ...params, anchorDate }, '2026-12-02'),
+		);
+	assert.equal(
+		chorePeriodStart('every_n_weeks', '2035-01-01', {
+			intervalWeeks: 2,
+			anchorDate: '2026-12-02',
+		}),
+		'2035-01-01',
+	);
+});
+
+test('a validated schedule can walk dates without revalidating its params', () => {
+	let reads = 0;
+	const params = {
+		get weekdays() {
+			reads++;
+			return 21;
+		},
+	};
+	const schedule = recurrenceFor('custom_weekdays', params);
+	const afterValidation = reads;
+	assert.equal(schedule.chorePeriodStart('2026-12-02'), '2026-12-02');
+	assert.equal(schedule.chorePeriodStart('2026-12-03'), null);
+	// One mask read per date; validation would read it three more times.
+	assert.equal(reads - afterValidation, 2);
+	assert.throws(() => recurrenceFor('every_n_weeks', {}), RangeError);
+});
+
+// These calls are checked by tsc but must never execute.
+// biome-ignore lint/correctness/noConstantCondition: compile-time coverage of required schedule arguments
+if (false) {
+	// @ts-expect-error A dynamic frequency may require schedule parameters.
+	chorePeriodStart('custom_weekdays', '2026-12-02');
+	// @ts-expect-error N-week previous periods require schedule parameters.
+	previousPeriodStart('every_n_weeks', '2026-12-02');
+	// @ts-expect-error Monthly due dates require their schedule parameters.
+	choreDueDate('monthly', '2026-12-01', null);
+	// @ts-expect-error N-week ends require schedule parameters.
+	periodEnd('every_n_weeks', '2026-12-02');
+}

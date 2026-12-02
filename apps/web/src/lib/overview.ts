@@ -1,4 +1,11 @@
-import type { RecurrenceParams } from '@chore/db/recurrence';
+import {
+	addDays,
+	choreDueDate,
+	chorePeriodStart,
+	isoWeekday,
+	periodEnd,
+	type RecurrenceParams,
+} from '@chore/db/recurrence';
 import type { ChoreFrequency } from '@chore/db/schema';
 // What the Household Overview (SB-46) shows, as plain data that the server
 // load, the components and the tests share. No server imports here: this
@@ -6,7 +13,7 @@ import type { ChoreFrequency } from '@chore/db/schema';
 
 import { type RotationSlot, rotationHandoffChain } from '@chore/db/rotation';
 import type { PendingFavour } from './favour-approval.ts';
-import { isIsoWeekday, weekdayShort } from './weekdays.ts';
+import { calendarDateLabel, isIsoWeekday, weekdayShort } from './weekdays.ts';
 
 export type ChoreStatus = 'active-turn' | 'staged' | 'todo' | 'completed';
 
@@ -217,6 +224,7 @@ export function rotationChain(
 /** "Next handoff at 8:00 PM"; once today's turn is done, the next period. */
 export function handoffText(
 	input: RecurrenceParams & {
+		today: string;
 		dueToday: boolean;
 		/** Today's turn is done (as opposed to the chore not occurring today). */
 		doneToday: boolean;
@@ -227,6 +235,26 @@ export function handoffText(
 		dueWeekday?: number | null;
 	},
 ): string {
+	if (
+		!input.dueToday &&
+		['custom_weekdays', 'every_n_weeks', 'monthly'].includes(input.frequency)
+	) {
+		const start = chorePeriodStart(input.frequency, input.today, input);
+		let next: string;
+		if (input.frequency === 'custom_weekdays') {
+			next = addDays(input.today, 1);
+			while (!chorePeriodStart(input.frequency, next, input))
+				next = addDays(next, 1);
+			return `Next handoff ${weekdayShort(isoWeekday(next))}`;
+		}
+		next = start
+			? addDays(periodEnd(input.frequency, start, input), 1)
+			: addDays(
+					input.anchorDate as string,
+					1 - isoWeekday(input.anchorDate as string),
+				);
+		return `Next handoff ${calendarDateLabel(next)}`;
+	}
 	if (!input.dueToday) {
 		// Neither due nor done: it doesn't occur today, so this period is still ahead.
 		if (!input.doneToday && input.frequency === 'weekends') {
@@ -236,13 +264,13 @@ export function handoffText(
 			daily: 'tomorrow',
 			weekly: 'next week',
 			weekends: 'next weekend',
-			custom_weekdays: 'on the next scheduled day',
-			every_n_weeks: 'next period',
-			monthly: 'next month',
+			custom_weekdays: '',
+			every_n_weeks: '',
+			monthly: '',
 		}[input.frequency];
 		return `Next handoff ${next}`;
 	}
-	const day = weeklyDueDay(input);
+	const day = dueDayLabel(input);
 	if (day && input.dueTime)
 		return `Next handoff ${day} at ${formatTime(input.dueTime)}`;
 	if (day && input.dueLabel) return `Next handoff ${day}, ${input.dueLabel}`;
@@ -341,6 +369,7 @@ export function rowActions(row: ChoreStatusRow) {
 /** The "due" part of a row's context line. */
 export function dueText(
 	input: RecurrenceParams & {
+		today: string;
 		status: ChoreStatus;
 		stageProgress: { done: number; total: number } | null;
 		dueLabel: string | null;
@@ -355,7 +384,7 @@ export function dueText(
 	if (stages && stages.total > 0) {
 		return `stage ${Math.min(stages.done + 1, stages.total)} of ${stages.total}`;
 	}
-	const day = weeklyDueDay(input);
+	const day = dueDayLabel(input);
 	if (day && input.dueLabel) return `${day}, ${input.dueLabel}`;
 	if (day && input.dueTime) return `${day} by ${formatTime(input.dueTime)}`;
 	if (day) return `due ${day}`;
@@ -368,15 +397,20 @@ export function dueText(
 	return 'due today';
 }
 
-/** "Thu" for a weekly chore with a due day (SB-71), otherwise null. */
-function weeklyDueDay(
+/** The actual monthly due date, or the weekday for a weekly chore. */
+function dueDayLabel(
 	input: RecurrenceParams & {
+		today: string;
 		frequency: ChoreFrequency;
 		dueWeekday?: number | null;
 	},
 ): string | null {
-	if (input.frequency === 'monthly' && input.dayOfMonth)
-		return `day ${input.dayOfMonth} (last day in shorter months)`;
+	if (input.frequency === 'monthly' && input.dayOfMonth) {
+		const start = chorePeriodStart(input.frequency, input.today, input);
+		const due =
+			start && choreDueDate(input.frequency, start, input.dueWeekday, input);
+		return due ? calendarDateLabel(due) : null;
+	}
 	return input.frequency === 'weekly' && isIsoWeekday(input.dueWeekday)
 		? weekdayShort(input.dueWeekday)
 		: null;

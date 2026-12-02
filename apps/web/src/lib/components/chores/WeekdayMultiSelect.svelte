@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { WEEKDAYS } from '#lib/weekdays.js';
+	import { choiceChipClasses } from '../ui/choice-chip-classes.ts';
 
 	interface Props {
 		/** Monday is bit 0; Sunday is bit 6. */
@@ -16,7 +17,7 @@
 		{#each WEEKDAYS as day (day.value)}
 			{@const bit = 1 << (day.value - 1)}
 			<label
-				class="cursor-pointer rounded-[10px] border border-border-subtle bg-surface-default px-12 py-8 text-[13px] text-text-primary has-checked:border-border-orange has-checked:bg-surface-accent-orange-subtle has-checked:text-text-orange has-focus-visible:outline-2 has-focus-visible:outline-border-orange has-disabled:opacity-60"
+				class={choiceChipClasses(((value ?? 0) & bit) !== 0)}
 			>
 				<input
 					class="sr-only"

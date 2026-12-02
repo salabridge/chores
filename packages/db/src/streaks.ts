@@ -1,10 +1,10 @@
 import type { ChoreFrequency } from '../schema/chore-frequency.ts';
 import {
 	addDays,
-	chorePeriodStart,
 	localDate,
 	periodEnd,
 	type RecurrenceParams,
+	recurrenceFor,
 } from './recurrence.ts';
 
 // Streak math (SB-28). Pure functions over what was due and what got done, so
@@ -80,10 +80,11 @@ export function duePeriods(
 	params: RecurrenceParams = {},
 ): Array<[periodStart: string, dueDate: string]> {
 	const out: Array<[string, string]> = [];
+	const schedule = recurrenceFor(frequency, params);
 	for (let day = from; day <= to; day = addDays(day, 1)) {
-		const start = chorePeriodStart(frequency, day, params);
+		const start = schedule.chorePeriodStart(day);
 		if (start === null) continue;
-		const due = periodDueDate(frequency, start, params);
+		const due = schedule.periodEnd(start);
 		// Yield each occurrence only on its final day, never on intervening days.
 		if (due !== day || due < createdDate) continue;
 		out.push([start, due]);

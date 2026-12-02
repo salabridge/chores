@@ -10,7 +10,7 @@ import {
 	householdMembers,
 } from '@chore/db';
 import { householdStreaks } from '@chore/db/household-streaks';
-import { addDays, chorePeriodStart, localDate } from '@chore/db/recurrence';
+import { chorePeriodStart, earliestPeriodStart } from '@chore/db/recurrence';
 import type { AuthenticatedTx } from '@chore/db/rls';
 import { rotationTurns } from '@chore/db/rotation';
 import { SCREEN_STREAK_LOOKBACK_DAYS, skipKey } from '@chore/db/streaks';
@@ -50,7 +50,6 @@ export async function loadToday(
 		stages,
 		clock,
 		weekPoints,
-		skips,
 		points,
 		streaks,
 	] = await Promise.all([
@@ -85,20 +84,6 @@ export async function loadToday(
 			.where(eq(choreStages.householdId, householdId)),
 		householdClock(householdId, now),
 		memberWeekPoints(member.id, householdId, now),
-		// A parent's Skip takes a personal chore off the list for its period;
-		// see overview.ts for why the bound is UTC today minus 8.
-		db
-			.select({
-				choreId: choreSkips.choreId,
-				periodStart: choreSkips.periodStart,
-			})
-			.from(choreSkips)
-			.where(
-				and(
-					eq(choreSkips.householdId, householdId),
-					gte(choreSkips.periodStart, addDays(localDate('UTC', now), -364)),
-				),
-			),
 		memberPointsBalance(member.id),
 		// See member-stats.ts for why the owner client can run this. The whole
 		// result, not just this member's streak, because Weekly Progress needs `due`.
@@ -108,9 +93,25 @@ export async function loadToday(
 		}),
 	]);
 
+	// Only occurrence windows still open today can have a relevant skip.
+	const skipRead = db
+		.select({
+			choreId: choreSkips.choreId,
+			periodStart: choreSkips.periodStart,
+		})
+		.from(choreSkips)
+		.where(
+			and(
+				eq(choreSkips.householdId, householdId),
+				gte(
+					choreSkips.periodStart,
+					earliestPeriodStart(choreRows, clock.today),
+				),
+			),
+		);
+
 	const names = new Map(memberRows.map((m) => [m.id, m.name]));
 	const rotationByChore = new Map(rotationRows.map((r) => [r.choreId, r]));
-	const skipped = new Set(skips.map((s) => skipKey(s.choreId, s.periodStart)));
 
 	// A rotation is the viewer's if they are an eligible member of its loop.
 	const viewerLoops = new Set(
@@ -126,7 +127,7 @@ export async function loadToday(
 		return periodStart ? [{ chore, periodStart }] : [];
 	});
 	const choreIds = dueChores.map((d) => d.chore.id);
-	// At most two distinct values (today, this Monday), so the instance reads
+	// Read only current occurrence windows, so the instance reads
 	// stay bounded to the current periods instead of the chore's whole history.
 	const periodStarts = [...new Set(dueChores.map((d) => d.periodStart))];
 	const currentInstances = and(
@@ -135,11 +136,10 @@ export async function loadToday(
 		inArray(choreInstances.periodStart, periodStarts),
 	);
 
-	const [instances, progress] = choreIds.length
-		? await Promise.all([
-				// At most one open completion per instance (partial unique index;
-				// a declined favour isn't open), so the join can't fan out.
-				db
+	const [skips, instances, progress] = await Promise.all([
+		skipRead,
+		choreIds.length
+			? db
 					.select({
 						id: choreInstances.id,
 						choreId: choreInstances.choreId,
@@ -163,17 +163,20 @@ export async function loadToday(
 							ne(choreCompletions.approvalStatus, 'declined'),
 						),
 					)
-					.where(currentInstances),
-				db
+					.where(currentInstances)
+			: Promise.resolve([]),
+		choreIds.length
+			? db
 					.select({ instanceId: choreStageProgress.instanceId })
 					.from(choreStageProgress)
 					.innerJoin(
 						choreInstances,
 						eq(choreInstances.id, choreStageProgress.instanceId),
 					)
-					.where(currentInstances),
-			])
-		: [[], []];
+					.where(currentInstances)
+			: Promise.resolve([]),
+	]);
+	const skipped = new Set(skips.map((s) => skipKey(s.choreId, s.periodStart)));
 
 	// The period lists are shared, so a daily chore can also match its Monday
 	// instance; keep only the one for the chore's own period.

@@ -81,7 +81,7 @@
 	let submitError = $state<string | null>(null);
 	let form = $state<HTMLFormElement>();
 
-	const errors = $derived(validateDraft(draft));
+	const errors = $derived(validateDraft(draft, defaultAnchorDate));
 	const shown = $derived(showErrors ? errors : { stage: {} });
 	const busy = $derived(submitting || pending);
 	const isRotation = $derived(draft.kind === 'rotation');
@@ -342,6 +342,7 @@
 			<WeekIntervalPicker
 				bind:value={draft.intervalWeeks}
 				bind:anchorDate={draft.anchorDate}
+				today={defaultAnchorDate}
 				disabled={frequencyLocked}
 			/>
 		{:else if draft.frequency === 'monthly'}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { choiceChipClasses } from './choice-chip-classes.ts';
+
 	interface Option {
 		value: string | number;
 		label?: string;
@@ -32,12 +34,7 @@
 	{#each options as option (option.value)}
 		{@const selected = value === option.value}
 		<label
-			class={[
-				'cursor-pointer rounded-[10px] px-12 py-8 font-display text-[13px] font-semibold has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-border-orange has-disabled:cursor-not-allowed has-disabled:opacity-60',
-				selected
-					? 'border-2 border-border-orange bg-surface-accent-orange-subtle px-[11px] py-[7px] text-text-orange'
-					: 'border border-border-subtle bg-surface-default text-text-secondary',
-			]}
+			class={choiceChipClasses(selected)}
 		>
 			<input
 				type="radio"

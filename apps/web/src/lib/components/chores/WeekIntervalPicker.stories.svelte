@@ -8,7 +8,7 @@
 		title: 'Chores/WeekIntervalPicker',
 		component: WeekIntervalPicker,
 		tags: ['autodocs'],
-		args: { value: 2, anchorDate: '2026-12-02' },
+		args: { value: 2, anchorDate: '2026-12-02', today: '2026-12-02' },
 	});
 </script>
 

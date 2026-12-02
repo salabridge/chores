@@ -160,12 +160,12 @@ CREATE OR REPLACE FUNCTION app.remove_household_member(
 			AND ci.household_id = target.household_id
 			AND ci.assigned_member_id = target.id
 			-- Include any occurrence window that is still open today.
-   AND CASE c.frequency::text
-    WHEN 'weekly' THEN ci.period_start + 6
-    WHEN 'every_n_weeks' THEN ci.period_start + c.interval_weeks * 7 - 1
-    WHEN 'monthly' THEN (ci.period_start + interval '1 month' - interval '1 day')::date
-    ELSE ci.period_start
-   END >= today
+			AND CASE c.frequency::text
+				WHEN 'weekly' THEN ci.period_start + 6
+				WHEN 'every_n_weeks' THEN ci.period_start + c.interval_weeks * 7 - 1
+				WHEN 'monthly' THEN (ci.period_start + interval '1 month' - interval '1 day')::date
+				ELSE ci.period_start
+			END >= today
 			AND NOT EXISTS (
 				SELECT 1 FROM public.chore_completions cc
 				WHERE cc.instance_id = ci.id

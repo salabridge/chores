@@ -501,3 +501,20 @@ describe('repeat parameters', () => {
 		).toBe('Monthly · Day 31 • 10 pts');
 	});
 });
+
+it('enforces anchor bounds on both draft and server input validation', () => {
+	const draft = {
+		...emptyDraft(),
+		title: 'Sheets',
+		assigneeId: 'leo',
+		frequency: 'every_n_weeks' as const,
+		intervalWeeks: 2,
+		anchorDate: '2062-01-04',
+	};
+	expect(validateDraft(draft, '2026-12-02').recurrence).toContain(
+		'52 weeks ahead',
+	);
+	expect(createInputError(toCreateInput(draft), '2026-12-02')).toContain(
+		'52 weeks ahead',
+	);
+});

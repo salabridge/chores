@@ -86,6 +86,7 @@ describe('percentOf / joinNames', () => {
 
 describe('dueText / formatTime', () => {
 	const base = {
+		today: '2026-12-02',
 		status: 'todo' as const,
 		stageProgress: null,
 		dueLabel: null,
@@ -227,6 +228,7 @@ describe('rotationChain', () => {
 
 describe('handoffText', () => {
 	const base = {
+		today: '2026-12-02',
 		dueToday: true,
 		doneToday: false,
 		dueTime: null,
@@ -310,5 +312,51 @@ describe('buildNotes', () => {
 		expect(
 			buildNotes({ exclusions: [], rows: done, currentTurn: new Map() }),
 		).toHaveLength(2);
+	});
+});
+
+describe('extended schedule dates', () => {
+	const base = {
+		today: '2028-02-03',
+		status: 'todo' as const,
+		stageProgress: null,
+		dueLabel: null,
+		dueTime: null,
+		frequency: 'monthly' as const,
+		dayOfMonth: 31,
+	};
+	it('uses the actual clamped monthly due date', () => {
+		expect(dueText(base)).toBe('due Feb 29');
+		expect(dueText({ ...base, today: '2026-02-03' })).toBe('due Feb 28');
+		expect(dueText({ ...base, today: '2026-12-02' })).toBe('due Dec 31');
+	});
+	it('names the next selected weekday, including when today is unscheduled', () => {
+		const input = {
+			...base,
+			today: '2026-12-04',
+			frequency: 'custom_weekdays' as const,
+			weekdays: 21,
+			dueToday: false,
+			doneToday: true,
+		};
+		expect(handoffText(input)).toBe('Next handoff Mon');
+		expect(
+			handoffText({ ...input, today: '2026-12-05', doneToday: false }),
+		).toBe('Next handoff Mon');
+	});
+	it('names the next N-week boundary or future anchor week', () => {
+		const input = {
+			...base,
+			today: '2026-12-02',
+			frequency: 'every_n_weeks' as const,
+			intervalWeeks: 3,
+			anchorDate: '2026-11-23',
+			dueToday: false,
+			doneToday: true,
+		};
+		expect(handoffText(input)).toBe('Next handoff Dec 14');
+		expect(
+			handoffText({ ...input, anchorDate: '2027-01-06', doneToday: false }),
+		).toBe('Next handoff Jan 4');
 	});
 });

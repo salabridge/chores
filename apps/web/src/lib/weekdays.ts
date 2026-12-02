@@ -5,9 +5,12 @@ import type { ChoreFrequency as Frequency } from '@chore/db/schema';
 // this is bundled into the client.
 
 import {
+	addDays,
 	type DueDayState,
 	type IsoWeekday,
 	isIsoWeekday,
+	isoWeekday,
+	localDate,
 } from '@chore/db/recurrence';
 
 export type { DueDayState, IsoWeekday };
@@ -45,6 +48,7 @@ export function scheduleLabel(
 	frequency: Frequency,
 	dueWeekday: number | null | undefined,
 	params: RecurrenceParams = {},
+	today = localDate('UTC'),
 ): string {
 	const base = FREQUENCY_LABELS[frequency];
 	if (frequency === 'custom_weekdays' && params.weekdays)
@@ -53,8 +57,16 @@ export function scheduleLabel(
 		)
 			.map((d) => d.short)
 			.join(' / ');
-	if (frequency === 'every_n_weeks' && params.intervalWeeks)
-		return `Every ${params.intervalWeeks} ${params.intervalWeeks === 1 ? 'week' : 'weeks'}`;
+	if (frequency === 'every_n_weeks' && params.intervalWeeks) {
+		const base = `Every ${params.intervalWeeks} ${params.intervalWeeks === 1 ? 'week' : 'weeks'}`;
+		const start =
+			params.anchorDate &&
+			addDays(params.anchorDate, 1 - isoWeekday(params.anchorDate));
+		// The occurrence starts on Monday, even if the chosen anchor is midweek.
+		return start && start > today
+			? `${base} · from ${calendarDateLabel(start)}`
+			: base;
+	}
 	if (frequency === 'monthly' && params.dayOfMonth)
 		return `Monthly · Day ${params.dayOfMonth}`;
 	return frequency === 'weekly' && isIsoWeekday(dueWeekday)
@@ -70,4 +82,13 @@ export function dueDayText(state: DueDayState, day: IsoWeekday): string {
 	if (state === 'today') return 'Due today';
 	if (state === 'upcoming') return `Due ${weekdayShort(day)}`;
 	return `Was due ${weekdayShort(day)}`;
+}
+
+/** Calendar dates are local dates; formatting in UTC avoids moving them a day. */
+export function calendarDateLabel(date: string): string {
+	return new Intl.DateTimeFormat('en-US', {
+		month: 'short',
+		day: 'numeric',
+		timeZone: 'UTC',
+	}).format(new Date(`${date}T00:00:00Z`));
 }

@@ -6,7 +6,7 @@ import { chores } from '../schema/chores.table.ts';
 import { householdMembers } from '../schema/household-members.table.ts';
 import { households } from '../schema/households.table.ts';
 import type { AuthenticatedTx } from './authenticated-db.ts';
-import { addDays, localDate } from './recurrence.ts';
+import { addDays, earliestPeriodStart, localDate } from './recurrence.ts';
 import {
 	type DayException,
 	DEFAULT_STREAK_LOOKBACK_DAYS,
@@ -67,85 +67,84 @@ export async function householdStreaks(
 
 	const today = localDate(timeZone, options.now);
 	const from = addDays(today, -lookbackDays);
-	// Include completions made early in the longest supported (52-week) window,
-	// plus a day for time zone offsets; resolveDueChores() checks local dates.
-	const since = new Date(`${addDays(from, -364)}T00:00:00Z`);
 
-	const [members, choreRows, instances, completions, skips] = await Promise.all(
-		[
-			tx
-				.select({ id: householdMembers.id })
-				.from(householdMembers)
-				// Removed members (SB-84) have no streak, and their old misses no
-				// longer hold the family streak back.
-				.where(
-					and(
-						eq(householdMembers.householdId, householdId),
-						isNull(householdMembers.removedAt),
-					),
+	const [members, choreRows] = await Promise.all([
+		tx
+			.select({ id: householdMembers.id })
+			.from(householdMembers)
+			// Removed members (SB-84) have no streak, and their old misses no
+			// longer hold the family streak back.
+			.where(
+				and(
+					eq(householdMembers.householdId, householdId),
+					isNull(householdMembers.removedAt),
 				),
-			tx
-				.select({
-					id: chores.id,
-					frequency: chores.frequency,
-					weekdays: chores.weekdays,
-					intervalWeeks: chores.intervalWeeks,
-					anchorDate: chores.anchorDate,
-					dayOfMonth: chores.dayOfMonth,
-					assignedMemberId: chores.assignedMemberId,
-					createdAt: chores.createdAt,
-					archivedAt: chores.archivedAt,
-				})
-				.from(chores)
-				.where(eq(chores.householdId, householdId)),
-			tx
-				.select({
-					id: choreInstances.id,
-					choreId: choreInstances.choreId,
-					periodStart: choreInstances.periodStart,
-					assignedMemberId: choreInstances.assignedMemberId,
-				})
-				.from(choreInstances)
-				.where(
-					and(
-						eq(choreInstances.householdId, householdId),
-						gte(choreInstances.periodStart, addDays(from, -363)),
-					),
+			),
+		tx
+			.select({
+				id: chores.id,
+				frequency: chores.frequency,
+				weekdays: chores.weekdays,
+				intervalWeeks: chores.intervalWeeks,
+				anchorDate: chores.anchorDate,
+				dayOfMonth: chores.dayOfMonth,
+				assignedMemberId: chores.assignedMemberId,
+				createdAt: chores.createdAt,
+				archivedAt: chores.archivedAt,
+			})
+			.from(chores)
+			.where(eq(chores.householdId, householdId)),
+	]);
+	const earliest = earliestPeriodStart(choreRows, from);
+	const since = new Date(`${addDays(earliest, -1)}T00:00:00Z`);
+	const [instances, completions, skips] = await Promise.all([
+		tx
+			.select({
+				id: choreInstances.id,
+				choreId: choreInstances.choreId,
+				periodStart: choreInstances.periodStart,
+				assignedMemberId: choreInstances.assignedMemberId,
+			})
+			.from(choreInstances)
+			.where(
+				and(
+					eq(choreInstances.householdId, householdId),
+					gte(choreInstances.periodStart, earliest),
 				),
-			tx
-				.select({
-					instanceId: choreCompletions.instanceId,
-					completedAt: choreCompletions.completedAt,
-					doneByMemberId: choreCompletions.doneByMemberId,
-				})
-				.from(choreCompletions)
-				.where(
-					and(
-						eq(choreCompletions.householdId, householdId),
-						isNull(choreCompletions.reopenedAt),
-						// A favour counts once it's approved (SB-79), for the period it
-						// was done in.
-						eq(choreCompletions.approvalStatus, 'approved'),
-						gte(choreCompletions.completedAt, since),
-					),
+			),
+		tx
+			.select({
+				instanceId: choreCompletions.instanceId,
+				completedAt: choreCompletions.completedAt,
+				doneByMemberId: choreCompletions.doneByMemberId,
+			})
+			.from(choreCompletions)
+			.where(
+				and(
+					eq(choreCompletions.householdId, householdId),
+					isNull(choreCompletions.reopenedAt),
+					// A favour counts once it's approved (SB-79), for the period it
+					// was done in.
+					eq(choreCompletions.approvalStatus, 'approved'),
+					gte(choreCompletions.completedAt, since),
 				),
-			// Only personal chores: a rotation skip moves the turn instead.
-			tx
-				.select({
-					choreId: choreSkips.choreId,
-					periodStart: choreSkips.periodStart,
-				})
-				.from(choreSkips)
-				.innerJoin(chores, eq(chores.id, choreSkips.choreId))
-				.where(
-					and(
-						eq(choreSkips.householdId, householdId),
-						eq(chores.type, 'personal'),
-						gte(choreSkips.periodStart, addDays(from, -363)),
-					),
+			),
+		// Only personal chores: a rotation skip moves the turn instead.
+		tx
+			.select({
+				choreId: choreSkips.choreId,
+				periodStart: choreSkips.periodStart,
+			})
+			.from(choreSkips)
+			.innerJoin(chores, eq(chores.id, choreSkips.choreId))
+			.where(
+				and(
+					eq(choreSkips.householdId, householdId),
+					eq(chores.type, 'personal'),
+					gte(choreSkips.periodStart, earliest),
 				),
-		],
-	);
+			),
+	]);
 
 	const due = resolveDueChores({
 		chores: choreRows,

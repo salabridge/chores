@@ -8,7 +8,7 @@ import {
 	households,
 } from '@chore/db';
 import { createCalendarToken, isCalendarToken } from '@chore/db/calendar-token';
-import { addDays, localDate } from '@chore/db/recurrence';
+import { addDays, earliestPeriodStart, localDate } from '@chore/db/recurrence';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import {
 	buildCalendar,
@@ -153,7 +153,7 @@ export async function loadCalendarFeed(
 		type: c.type as CalendarChore['type'],
 	}));
 	const choreIds = feedChores.map((c) => c.id);
-	// A 52-week occurrence may have started 363 days before the feed window.
+	// Include only the occurrence windows overlapping the feed.
 	const instances = choreIds.length
 		? await db
 				.select({
@@ -168,7 +168,10 @@ export async function loadCalendarFeed(
 						inArray(choreInstances.choreId, choreIds),
 						gte(
 							choreInstances.periodStart,
-							addDays(today, -CALENDAR_LOOKBACK_DAYS - 363),
+							earliestPeriodStart(
+								choreRows,
+								addDays(today, -CALENDAR_LOOKBACK_DAYS),
+							),
 						),
 						lte(
 							choreInstances.periodStart,

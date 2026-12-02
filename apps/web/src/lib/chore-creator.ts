@@ -1,5 +1,5 @@
 import type { RecurrenceParams } from '@chore/db/recurrence';
-import { recurrenceError } from '@chore/db/recurrence';
+import { localDate, recurrenceError } from '@chore/db/recurrence';
 // What the Chore Creator (SB-48) edits, as plain data shared by the form, the
 // remote function, and the tests. No server imports: this is bundled into the
 // client, and the same validation runs again on the server.
@@ -259,9 +259,12 @@ export const hasErrors = (errors: DraftErrors) =>
 	);
 
 /** Whether the draft can be saved or continued, worded for the form. */
-export function validateDraft(draft: ChoreDraft): DraftErrors {
+export function validateDraft(
+	draft: ChoreDraft,
+	today = localDate('UTC'),
+): DraftErrors {
 	const errors: DraftErrors = { stage: {} };
-	const recurrenceProblem = recurrenceError(draft.frequency, draft);
+	const recurrenceProblem = recurrenceError(draft.frequency, draft, today);
 	if (recurrenceProblem) errors.recurrence = recurrenceProblem;
 
 	const title = draft.title.trim();
@@ -337,33 +340,39 @@ export function toCreateInput(draft: ChoreDraft): CreateChoreInput {
  * Checks a request the same way the form does, for the server. Returns the
  * first problem, worded for the form, or null.
  */
-export function createInputError(input: CreateChoreInput): string | null {
+export function createInputError(
+	input: CreateChoreInput,
+	today = localDate('UTC'),
+): string | null {
 	if (input.kind !== 'personal' && input.kind !== 'rotation')
 		return 'Choose Personal Chore or Household Rotation.';
 	if (!(FREQUENCIES as readonly string[]).includes(input.frequency))
 		return 'Choose a repeat frequency.';
 	if (input.dueWeekday != null && !isIsoWeekday(input.dueWeekday))
 		return 'Choose a day of the week, or Any day.';
-	const recurrenceProblem = recurrenceError(input.frequency, input);
+	const recurrenceProblem = recurrenceError(input.frequency, input, today);
 	if (recurrenceProblem) return recurrenceProblem;
 	if (!Array.isArray(input.stages)) return 'The stages are not valid.';
-	const errors = validateDraft({
-		title: String(input.title ?? ''),
-		note: String(input.note ?? ''),
-		kind: input.kind,
-		useStages: input.stages.length > 0,
-		stages: input.stages.map((s, i) => ({
-			key: String(i),
-			title: String(s?.title ?? ''),
-			hint: String(s?.hint ?? ''),
-			points: s?.points as number,
-		})),
-		frequency: input.frequency,
-		...recurrenceFor(input.frequency, input),
-		dueWeekday: null,
-		points: input.points,
-		assigneeId: input.assigneeId,
-	});
+	const errors = validateDraft(
+		{
+			title: String(input.title ?? ''),
+			note: String(input.note ?? ''),
+			kind: input.kind,
+			useStages: input.stages.length > 0,
+			stages: input.stages.map((s, i) => ({
+				key: String(i),
+				title: String(s?.title ?? ''),
+				hint: String(s?.hint ?? ''),
+				points: s?.points as number,
+			})),
+			frequency: input.frequency,
+			...recurrenceFor(input.frequency, input),
+			dueWeekday: null,
+			points: input.points,
+			assigneeId: input.assigneeId,
+		},
+		today,
+	);
 	return (
 		errors.title ??
 		errors.note ??

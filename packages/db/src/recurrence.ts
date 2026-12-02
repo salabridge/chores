@@ -21,6 +21,7 @@ export interface RecurrenceParams {
 export function recurrenceError(
 	frequency: ChoreFrequency,
 	params: RecurrenceParams,
+	today?: string,
 ): string | null {
 	if (
 		frequency === 'custom_weekdays' &&
@@ -41,6 +42,11 @@ export function recurrenceError(
 			parse(params.anchorDate);
 		} catch {
 			return 'Choose a valid start date.';
+		}
+		if (today && params.anchorDate) {
+			const { min, max } = anchorDateBounds(today);
+			if (params.anchorDate < min || params.anchorDate > max)
+				return 'Choose a start date from Jan 1, 2000 through 52 weeks ahead.';
 		}
 	}
 	if (
@@ -97,11 +103,29 @@ export function addDays(date: string, days: number): string {
  * - `monthly`: the first of the calendar month.
  */
 export function chorePeriodStart(
+	frequency: 'daily' | 'weekly' | 'weekends',
+	date: string,
+	params?: RecurrenceParams,
+): string | null;
+export function chorePeriodStart(
+	frequency: ChoreFrequency,
+	date: string,
+	params: RecurrenceParams,
+): string | null;
+export function chorePeriodStart(
 	frequency: ChoreFrequency,
 	date: string,
 	params: RecurrenceParams = {},
 ): string | null {
 	validateRecurrence(frequency, params);
+	return chorePeriodStartUnchecked(frequency, date, params);
+}
+
+function chorePeriodStartUnchecked(
+	frequency: ChoreFrequency,
+	date: string,
+	params: RecurrenceParams,
+): string | null {
 	const d = parse(date);
 	const dow = d.getUTCDay(); // 0 = Sunday
 	switch (frequency) {
@@ -114,10 +138,11 @@ export function chorePeriodStart(
 				? date
 				: null;
 		case 'every_n_weeks': {
-			const anchor = chorePeriodStart(
-				'weekly',
-				params.anchorDate as string,
-			) as string;
+			const anchorDate = params.anchorDate as string;
+			const anchor = addDays(
+				anchorDate,
+				-((parse(anchorDate).getUTCDay() + 6) % 7),
+			);
 			if (date < anchor) return null;
 			const days = Math.floor(
 				(d.getTime() - parse(anchor).getTime()) / 86400000,
@@ -137,11 +162,29 @@ export function chorePeriodStart(
  * `periodStart`. Streaks (SB-28) walk back with this to find missed periods.
  */
 export function previousPeriodStart(
+	frequency: 'daily' | 'weekly' | 'weekends',
+	periodStart: string,
+	params?: RecurrenceParams,
+): string;
+export function previousPeriodStart(
+	frequency: ChoreFrequency,
+	periodStart: string,
+	params: RecurrenceParams,
+): string;
+export function previousPeriodStart(
 	frequency: ChoreFrequency,
 	periodStart: string,
 	params: RecurrenceParams = {},
 ): string {
 	validateRecurrence(frequency, params);
+	return previousPeriodStartUnchecked(frequency, periodStart, params);
+}
+
+function previousPeriodStartUnchecked(
+	frequency: ChoreFrequency,
+	periodStart: string,
+	params: RecurrenceParams,
+): string {
 	switch (frequency) {
 		case 'daily':
 			return addDays(periodStart, -1);
@@ -150,7 +193,7 @@ export function previousPeriodStart(
 		case 'custom_weekdays':
 			for (let offset = 1; offset <= 7; offset++) {
 				const day = addDays(periodStart, -offset);
-				if (chorePeriodStart(frequency, day, params)) return day;
+				if (chorePeriodStartUnchecked(frequency, day, params)) return day;
 			}
 			throw new RangeError('Choose at least one weekday.');
 		case 'every_n_weeks':
@@ -192,14 +235,35 @@ export function isoWeekday(date: string): IsoWeekday {
  * streaks and rotation turns use the window boundaries.
  */
 export function choreDueDate(
+	frequency: 'daily' | 'weekly' | 'weekends',
+	periodStart: string,
+	dueWeekday: number | null | undefined,
+	params?: RecurrenceParams,
+): string | null;
+export function choreDueDate(
+	frequency: ChoreFrequency,
+	periodStart: string,
+	dueWeekday: number | null | undefined,
+	params: RecurrenceParams,
+): string | null;
+export function choreDueDate(
 	frequency: ChoreFrequency,
 	periodStart: string,
 	dueWeekday: number | null | undefined,
 	params: RecurrenceParams = {},
 ): string | null {
 	validateRecurrence(frequency, params);
+	return choreDueDateUnchecked(frequency, periodStart, dueWeekday, params);
+}
+
+function choreDueDateUnchecked(
+	frequency: ChoreFrequency,
+	periodStart: string,
+	dueWeekday: number | null | undefined,
+	params: RecurrenceParams,
+): string | null {
 	if (frequency === 'monthly' && params.dayOfMonth != null) {
-		const end = periodEnd(frequency, periodStart, params);
+		const end = periodEndUnchecked(frequency, periodStart, params);
 		return addDays(
 			periodStart,
 			Math.min(params.dayOfMonth, Number(end.slice(8))) - 1,
@@ -249,11 +313,29 @@ export function isValidTimeZone(timeZone: string): boolean {
 
 /** Inclusive end of an occurrence window; streaks only count misses after this day. */
 export function periodEnd(
+	frequency: 'daily' | 'weekly' | 'weekends',
+	start: string,
+	params?: RecurrenceParams,
+): string;
+export function periodEnd(
+	frequency: ChoreFrequency,
+	start: string,
+	params: RecurrenceParams,
+): string;
+export function periodEnd(
 	frequency: ChoreFrequency,
 	start: string,
 	params: RecurrenceParams = {},
 ): string {
 	validateRecurrence(frequency, params);
+	return periodEndUnchecked(frequency, start, params);
+}
+
+function periodEndUnchecked(
+	frequency: ChoreFrequency,
+	start: string,
+	params: RecurrenceParams,
+): string {
 	if (frequency === 'weekly') return addDays(start, 6);
 	if (frequency === 'every_n_weeks')
 		return addDays(start, Number(params.intervalWeeks) * 7 - 1);
@@ -263,4 +345,37 @@ export function periodEnd(
 		return format(d);
 	}
 	return start;
+}
+
+/** Validate once and reuse the schedule when walking many dates for a chore. */
+export function recurrenceFor(
+	frequency: ChoreFrequency,
+	params: RecurrenceParams,
+) {
+	validateRecurrence(frequency, params);
+	return {
+		chorePeriodStart: (date: string) =>
+			chorePeriodStartUnchecked(frequency, date, params),
+		previousPeriodStart: (start: string) =>
+			previousPeriodStartUnchecked(frequency, start, params),
+		choreDueDate: (start: string, dueWeekday: number | null | undefined) =>
+			choreDueDateUnchecked(frequency, start, dueWeekday, params),
+		periodEnd: (start: string) => periodEndUnchecked(frequency, start, params),
+	};
+}
+
+/** Earliest period overlapping a date, bounded by the household's actual schedules. */
+export function earliestPeriodStart(
+	chores: readonly (RecurrenceParams & { frequency: ChoreFrequency })[],
+	date: string,
+): string {
+	return chores.reduce((earliest, chore) => {
+		const start = chorePeriodStart(chore.frequency, date, chore);
+		return start && start < earliest ? start : earliest;
+	}, date);
+}
+
+/** Form bounds allow historical anchors while catching accidental distant years. */
+export function anchorDateBounds(today: string) {
+	return { min: '2000-01-01', max: addDays(today, 52 * 7) };
 }
