@@ -219,36 +219,52 @@ describe('createInputError', () => {
 	const input = () => toCreateInput(valid());
 
 	it('accepts what the form produces', () => {
-		expect(createInputError(input())).toBeNull();
+		expect(createInputError(input(), '2026-12-02')).toBeNull();
 	});
 
 	it('rejects the same things the form does', () => {
-		expect(createInputError({ ...input(), title: ' ' })).toBeTruthy();
-		expect(createInputError({ ...input(), assigneeId: null })).toBeTruthy();
 		expect(
-			createInputError({ ...input(), frequency: 'hourly' as never }),
+			createInputError({ ...input(), title: ' ' }, '2026-12-02'),
 		).toBeTruthy();
 		expect(
-			createInputError({
-				...input(),
-				stages: [{ title: '', hint: null, points: 0 }],
-			}),
+			createInputError({ ...input(), assigneeId: null }, '2026-12-02'),
 		).toBeTruthy();
-		expect(createInputError({ ...input(), points: -1 })).toBeTruthy();
+		expect(
+			createInputError(
+				{ ...input(), frequency: 'hourly' as never },
+				'2026-12-02',
+			),
+		).toBeTruthy();
+		expect(
+			createInputError(
+				{
+					...input(),
+					stages: [{ title: '', hint: null, points: 0 }],
+				},
+				'2026-12-02',
+			),
+		).toBeTruthy();
+		expect(
+			createInputError({ ...input(), points: -1 }, '2026-12-02'),
+		).toBeTruthy();
 	});
 
 	it('accepts a due day from 1 to 7 and rejects anything else', () => {
 		const weekly = { ...input(), frequency: 'weekly' as const };
-		expect(createInputError({ ...weekly, dueWeekday: 1 })).toBeNull();
-		expect(createInputError({ ...weekly, dueWeekday: 7 })).toBeNull();
-		expect(createInputError({ ...weekly, dueWeekday: 0 as never })).toBe(
-			'Choose a day of the week, or Any day.',
-		);
 		expect(
-			createInputError({ ...weekly, dueWeekday: 8 as never }),
+			createInputError({ ...weekly, dueWeekday: 1 }, '2026-12-02'),
+		).toBeNull();
+		expect(
+			createInputError({ ...weekly, dueWeekday: 7 }, '2026-12-02'),
+		).toBeNull();
+		expect(
+			createInputError({ ...weekly, dueWeekday: 0 as never }, '2026-12-02'),
+		).toBe('Choose a day of the week, or Any day.');
+		expect(
+			createInputError({ ...weekly, dueWeekday: 8 as never }, '2026-12-02'),
 		).toBeTruthy();
 		expect(
-			createInputError({ ...weekly, dueWeekday: '4' as never }),
+			createInputError({ ...weekly, dueWeekday: '4' as never }, '2026-12-02'),
 		).toBeTruthy();
 	});
 });
@@ -322,7 +338,7 @@ describe('choreToDraft / toUpdateInput', () => {
 			{ id: 's2', title: 'Dust', hint: null, points: 0 },
 			{ id: null, title: 'Vacuum', hint: null, points: 0 },
 		]);
-		expect(createInputError(input)).toBeNull();
+		expect(createInputError(input, '2026-12-02')).toBeNull();
 	});
 });
 
@@ -428,12 +444,15 @@ describe('stage points', () => {
 				(s) => s.points,
 			),
 		).toEqual([5, 4]);
-		expect(createInputError(toCreateInput(draft))).toBeNull();
+		expect(createInputError(toCreateInput(draft), '2026-12-02')).toBeNull();
 		expect(
-			createInputError({
-				...toCreateInput(draft),
-				stages: [{ title: 'One', hint: null, points: -2 }],
-			}),
+			createInputError(
+				{
+					...toCreateInput(draft),
+					stages: [{ title: 'One', hint: null, points: -2 }],
+				},
+				'2026-12-02',
+			),
 		).toBeTruthy();
 	});
 });
@@ -455,8 +474,8 @@ describe('repeat parameters', () => {
 			anchorDate: null,
 			dayOfMonth: null,
 		});
-		expect(createInputError(selected)).toBeNull();
-		expect(createInputError({ ...selected, weekdays: 0 })).toBe(
+		expect(createInputError(selected, '2026-12-02')).toBeNull();
+		expect(createInputError({ ...selected, weekdays: 0 }, '2026-12-02')).toBe(
 			'Choose at least one weekday.',
 		);
 		const interval = toCreateInput(
@@ -466,20 +485,20 @@ describe('repeat parameters', () => {
 				anchorDate: '2026-12-02',
 			}),
 		);
-		expect(createInputError(interval)).toBeNull();
-		expect(createInputError({ ...interval, intervalWeeks: 0 })).toContain(
-			'1 to 52',
-		);
+		expect(createInputError(interval, '2026-12-02')).toBeNull();
 		expect(
-			createInputError({ ...interval, anchorDate: '2026-02-30' }),
+			createInputError({ ...interval, intervalWeeks: 0 }, '2026-12-02'),
+		).toContain('1 to 52');
+		expect(
+			createInputError({ ...interval, anchorDate: '2026-02-30' }, '2026-12-02'),
 		).toContain('valid start date');
 		const monthly = toCreateInput(
 			valid({ frequency: 'monthly', dayOfMonth: 31 }),
 		);
-		expect(createInputError(monthly)).toBeNull();
-		expect(createInputError({ ...monthly, dayOfMonth: 32 })).toContain(
-			'1 to 31',
-		);
+		expect(createInputError(monthly, '2026-12-02')).toBeNull();
+		expect(
+			createInputError({ ...monthly, dayOfMonth: 32 }, '2026-12-02'),
+		).toContain('1 to 31');
 	});
 	it('round-trips schedule parameters through editing and summary labels', () => {
 		expect(

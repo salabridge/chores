@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => {
 	};
 	return { batch, rows, db };
 });
+vi.mock('./household-today.ts', () => ({
+	householdToday: async () => '2026-12-02',
+}));
 vi.mock('./drizzle.ts', () => ({ db: mocks.db }));
 
 const { createRotationChore, ChoreError } = await import('./chores.ts');

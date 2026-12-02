@@ -118,7 +118,10 @@ export async function createPersonalChore(
 	actor: { householdId: string; userId: string | null },
 	input: CreateChoreInput,
 ): Promise<{ id: string }> {
-	const problem = createInputError(input);
+	const problem = createInputError(
+		input,
+		await householdToday(actor.householdId),
+	);
 	if (problem) throw new ChoreError(problem);
 	if (input.kind !== 'personal') {
 		throw new ChoreError(
@@ -194,6 +197,7 @@ export async function createRotationChore(
 	const household = await listHouseholdMembers(actor.householdId);
 	const problem = rotationInputError(
 		input,
+		await householdToday(actor.householdId),
 		household.map((m) => m.id),
 	);
 	if (problem) throw new ChoreError(problem);
@@ -404,7 +408,10 @@ export async function updateChoreFromInput(
 	actor: { householdId: string },
 	input: UpdateChoreInput,
 ): Promise<{ id: string }> {
-	const problem = createInputError(input);
+	const problem = createInputError(
+		input,
+		await householdToday(actor.householdId),
+	);
 	if (problem) throw new ChoreError(problem);
 	const loadedAt = new Date(String(input.updatedAt));
 	if (Number.isNaN(loadedAt.getTime())) {

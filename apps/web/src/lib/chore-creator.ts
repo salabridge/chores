@@ -342,7 +342,7 @@ export function toCreateInput(draft: ChoreDraft): CreateChoreInput {
  */
 export function createInputError(
 	input: CreateChoreInput,
-	today = localDate('UTC'),
+	today: string,
 ): string | null {
 	if (input.kind !== 'personal' && input.kind !== 'rotation')
 		return 'Choose Personal Chore or Household Rotation.';
