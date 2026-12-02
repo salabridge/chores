@@ -96,7 +96,7 @@ export async function loadToday(
 			.where(
 				and(
 					eq(choreSkips.householdId, householdId),
-					gte(choreSkips.periodStart, addDays(localDate('UTC', now), -8)),
+					gte(choreSkips.periodStart, addDays(localDate('UTC', now), -364)),
 				),
 			),
 		memberPointsBalance(member.id),
@@ -122,7 +122,7 @@ export async function loadToday(
 	// Chores that occur today. The rest (a weekends chore on a weekday) aren't
 	// due, so they have no card.
 	const dueChores = choreRows.flatMap((chore) => {
-		const periodStart = chorePeriodStart(chore.frequency, clock.today);
+		const periodStart = chorePeriodStart(chore.frequency, clock.today, chore);
 		return periodStart ? [{ chore, periodStart }] : [];
 	});
 	const choreIds = dueChores.map((d) => d.chore.id);
@@ -230,6 +230,10 @@ export async function loadToday(
 						ownerId: owner,
 						ownerName,
 						frequency: chore.frequency,
+						weekdays: chore.weekdays,
+						intervalWeeks: chore.intervalWeeks,
+						anchorDate: chore.anchorDate,
+						dayOfMonth: chore.dayOfMonth,
 						dueTime: chore.dueTime,
 						dueLabel: chore.dueLabel,
 						due,
@@ -243,6 +247,10 @@ export async function loadToday(
 				title: chore.title,
 				points: chore.points,
 				frequency: chore.frequency,
+				weekdays: chore.weekdays,
+				intervalWeeks: chore.intervalWeeks,
+				anchorDate: chore.anchorDate,
+				dayOfMonth: chore.dayOfMonth,
 				dueTime: chore.dueTime,
 				dueLabel: chore.dueLabel,
 				due: dueDayFor(chore, periodStart, clock.today),
@@ -278,6 +286,10 @@ export async function loadToday(
 					ownerId: holder.memberId,
 					ownerName: holderName,
 					frequency: chore.frequency,
+					weekdays: chore.weekdays,
+					intervalWeeks: chore.intervalWeeks,
+					anchorDate: chore.anchorDate,
+					dayOfMonth: chore.dayOfMonth,
 					dueTime: chore.dueTime,
 					dueLabel: chore.dueLabel,
 					due,

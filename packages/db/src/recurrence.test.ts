@@ -88,3 +88,92 @@ test('dueDayState compares today with the due date', () => {
 	assert.equal(dueDayState('2026-10-02', '2026-10-01'), 'overdue');
 	assert.throws(() => dueDayState('2026-10-1', '2026-10-01'), RangeError);
 });
+
+test('selected weekdays use one occurrence per chosen day across week and year boundaries', () => {
+	const params = { weekdays: 21 }; // Mon/Wed/Fri
+	assert.equal(
+		chorePeriodStart('custom_weekdays', '2027-01-01', params),
+		'2027-01-01',
+	);
+	assert.equal(chorePeriodStart('custom_weekdays', '2027-01-02', params), null);
+	assert.equal(
+		previousPeriodStart('custom_weekdays', '2027-01-04', params),
+		'2027-01-01',
+	);
+	assert.equal(
+		previousPeriodStart('custom_weekdays', '2027-01-01', params),
+		'2026-12-30',
+	);
+	assert.equal(
+		previousPeriodStart('custom_weekdays', '2027-01-03', { weekdays: 64 }),
+		'2026-12-27',
+	);
+	assert.throws(
+		() => chorePeriodStart('custom_weekdays', '2027-01-01', { weekdays: 0 }),
+		RangeError,
+	);
+});
+
+test('N-week windows start on the anchor week Monday, reset after N weeks, and do not start early', () => {
+	const params = { intervalWeeks: 2, anchorDate: '2026-12-30' };
+	assert.equal(chorePeriodStart('every_n_weeks', '2026-12-27', params), null);
+	assert.equal(
+		chorePeriodStart('every_n_weeks', '2026-12-28', params),
+		'2026-12-28',
+	);
+	assert.equal(
+		chorePeriodStart('every_n_weeks', '2027-01-10', params),
+		'2026-12-28',
+	);
+	assert.equal(
+		chorePeriodStart('every_n_weeks', '2027-01-11', params),
+		'2027-01-11',
+	);
+	assert.equal(
+		previousPeriodStart('every_n_weeks', '2027-01-11', params),
+		'2026-12-28',
+	);
+	for (const intervalWeeks of [0, -1, 1.5, 53])
+		assert.throws(
+			() =>
+				chorePeriodStart('every_n_weeks', '2027-01-01', {
+					...params,
+					intervalWeeks,
+				}),
+			RangeError,
+		);
+	assert.throws(
+		() =>
+			chorePeriodStart('every_n_weeks', '2027-01-01', {
+				intervalWeeks: 2,
+				anchorDate: '2026-02-30',
+			}),
+		RangeError,
+	);
+});
+
+test('monthly periods and optional due dates clamp across leap years and December', () => {
+	for (const [date, due] of [
+		['2026-02-12', '2026-02-28'],
+		['2028-02-29', '2028-02-29'],
+		['2026-04-15', '2026-04-30'],
+		['2026-12-31', '2026-12-31'],
+	]) {
+		const start = chorePeriodStart('monthly', date, { dayOfMonth: 31 });
+		assert.equal(start, `${date.slice(0, 7)}-01`);
+		assert.equal(
+			choreDueDate('monthly', start as string, null, { dayOfMonth: 31 }),
+			due,
+		);
+	}
+	assert.equal(previousPeriodStart('monthly', '2027-01-01'), '2026-12-01');
+	assert.equal(choreDueDate('monthly', '2026-02-01', null), null);
+	assert.equal(
+		choreDueDate('monthly', '2026-02-01', null, { dayOfMonth: 15 }),
+		'2026-02-15',
+	);
+	assert.throws(
+		() => choreDueDate('monthly', '2026-02-01', null, { dayOfMonth: 32 }),
+		RangeError,
+	);
+});

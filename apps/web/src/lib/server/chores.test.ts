@@ -164,3 +164,28 @@ describe('createRotationChore', () => {
 		expect(mocks.batch).not.toHaveBeenCalled();
 	});
 });
+
+it('persists a rotation schedule with only its applicable parameters', async () => {
+	const draft = {
+		...exampleDraft(),
+		frequency: 'every_n_weeks' as const,
+		intervalWeeks: 2,
+		anchorDate: '2026-12-02',
+		weekdays: 21,
+		dayOfMonth: 31,
+	};
+	const request = toCreateRotationInput(
+		draft,
+		defaultRotationMembers(household),
+	);
+	await createRotationChore(actor, request);
+	expect(
+		sent().find((record) => record.table === chores)?.values,
+	).toMatchObject({
+		frequency: 'every_n_weeks',
+		intervalWeeks: 2,
+		anchorDate: '2026-12-02',
+		weekdays: null,
+		dayOfMonth: null,
+	});
+});

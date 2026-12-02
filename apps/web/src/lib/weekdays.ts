@@ -1,3 +1,5 @@
+import type { RecurrenceParams } from '@chore/db/recurrence';
+import type { ChoreFrequency as Frequency } from '@chore/db/schema';
 // The day a weekly chore is due (SB-71), as the screens word it. ISO numbering,
 // as in `chores.due_weekday`: 1 = Monday ... 7 = Sunday. No server imports:
 // this is bundled into the client.
@@ -25,12 +27,13 @@ export const WEEKDAYS: readonly { value: IsoWeekday; short: string }[] = [
 /** "Thu" for 4. */
 export const weekdayShort = (day: IsoWeekday) => WEEKDAYS[day - 1].short;
 
-type Frequency = 'daily' | 'weekly' | 'weekends';
-
 const FREQUENCY_LABELS: Record<Frequency, string> = {
 	daily: 'Daily',
 	weekly: 'Weekly',
 	weekends: 'Weekends',
+	custom_weekdays: 'Selected days',
+	every_n_weeks: 'Every N weeks',
+	monthly: 'Monthly',
 };
 
 /**
@@ -41,8 +44,19 @@ const FREQUENCY_LABELS: Record<Frequency, string> = {
 export function scheduleLabel(
 	frequency: Frequency,
 	dueWeekday: number | null | undefined,
+	params: RecurrenceParams = {},
 ): string {
 	const base = FREQUENCY_LABELS[frequency];
+	if (frequency === 'custom_weekdays' && params.weekdays)
+		return WEEKDAYS.filter(
+			(d) => (Number(params.weekdays) & (1 << (d.value - 1))) !== 0,
+		)
+			.map((d) => d.short)
+			.join(' / ');
+	if (frequency === 'every_n_weeks' && params.intervalWeeks)
+		return `Every ${params.intervalWeeks} ${params.intervalWeeks === 1 ? 'week' : 'weeks'}`;
+	if (frequency === 'monthly' && params.dayOfMonth)
+		return `Monthly · Day ${params.dayOfMonth}`;
 	return frequency === 'weekly' && isIsoWeekday(dueWeekday)
 		? `${base} · ${weekdayShort(dueWeekday)}`
 		: base;

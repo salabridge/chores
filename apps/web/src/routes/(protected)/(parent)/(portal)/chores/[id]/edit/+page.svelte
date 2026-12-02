@@ -43,7 +43,7 @@
 	{/snippet}
 </WorkspaceHeader>
 
-<ChoreSetupForm
+<ChoreSetupForm defaultAnchorDate={data.defaultAnchorDate}
 	bind:draft
 	mode="edit"
 	frequencyLocked={data.frequencyLocked}

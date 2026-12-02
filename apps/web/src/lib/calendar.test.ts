@@ -323,3 +323,77 @@ describe('buildCalendar', () => {
 		expect(first[0]).toBe('UID:chore-1-2026-11-15@chores.salabridge');
 	});
 });
+
+describe('extended recurrence and rotation periods', () => {
+	it('emits selected weekdays only', () => {
+		const occurrences = choreOccurrences(
+			input({
+				chores: [chore({ frequency: 'custom_weekdays', weekdays: 21 })],
+			}),
+		);
+		expect(occurrences.length).toBeGreaterThan(10);
+		expect(
+			occurrences.every((o) =>
+				[1, 3, 5].includes(new Date(`${o.date}T12:00:00Z`).getUTCDay()),
+			),
+		).toBe(true);
+		expect(new Set(occurrences.map((o) => o.periodStart)).size).toBe(
+			occurrences.length,
+		);
+	});
+	it('projects one rotation turn per N-week window and preserves its fixed assignee', () => {
+		const result = choreOccurrences(
+			input({
+				chores: [
+					chore({
+						frequency: 'every_n_weeks',
+						intervalWeeks: 2,
+						anchorDate: '2026-11-02',
+						type: 'rotation',
+					}),
+				],
+				rotations: [
+					{
+						choreId: 'chore-1',
+						currentMemberId: 'leo',
+						members: [
+							{ memberId: 'leo', position: 1, eligible: true },
+							{ memberId: 'mia', position: 2, eligible: true },
+						],
+					},
+				],
+				instances: [
+					{
+						choreId: 'chore-1',
+						periodStart: '2026-11-16',
+						assignedMemberId: 'sam',
+					},
+				],
+			}),
+		);
+		expect(result.find((o) => o.periodStart === '2026-11-16')).toMatchObject({
+			assigneeId: 'sam',
+			days: 14,
+		});
+		expect(result.find((o) => o.periodStart === '2026-11-30')).toMatchObject({
+			assigneeId: 'leo',
+			days: 14,
+		});
+		expect(result.find((o) => o.periodStart === '2026-12-14')).toMatchObject({
+			assigneeId: 'mia',
+			days: 14,
+		});
+	});
+	it('emits one monthly event, clamping day 31 and respecting the feed window', () => {
+		const result = choreOccurrences(
+			input({
+				today: '2028-02-20',
+				chores: [chore({ frequency: 'monthly', dayOfMonth: 31 })],
+			}),
+		);
+		expect(result.map((o) => [o.periodStart, o.date, o.days])).toEqual([
+			['2028-02-01', '2028-02-29', 1],
+			['2028-03-01', '2028-03-31', 1],
+		]);
+	});
+});

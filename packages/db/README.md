@@ -271,7 +271,17 @@ often. It has no per-day state; that lives on its instances (see
   `rotation` (members take turns; see **Rotations** below).
 - `points`: the reward. The creator offers 5/10/15/20 as presets, but any
   integer `>= 0` is stored. Defaults to 10.
-- `frequency` (`chore_frequency`): `daily`, `weekly`, or `weekends`.
+- `frequency` (`chore_frequency`): `daily`, `weekly`, `weekends`,
+  `custom_weekdays`, `every_n_weeks`, or `monthly`.
+- `weekdays`: required for `custom_weekdays`, as a bitmask (Monday = 1,
+  Tuesday = 2, through Sunday = 64; Mon/Wed/Fri = 21).
+- `interval_weeks` and `anchor_date`: required for `every_n_weeks`. The
+  interval is 1–52 weeks; Monday of the anchor's week starts the first window.
+  Dates before that week have no occurrence. The creator defaults the anchor
+  to today in the household's time zone and lets parents choose another week.
+- `day_of_month`: optional for `monthly`, from 1–31. Short months clamp the due
+  date to their last day. NULL means any day. Each parameter must be NULL for
+  frequencies it does not apply to.
 - `due_time` (optional, `time`, household-local, e.g. `20:00` for "by 8:00
   PM") and `due_label` (optional free text, e.g. "after dinner"). The UI shows
   the label if there is one, otherwise the time.
@@ -327,15 +337,17 @@ from one chore being checked off on another chore's instance.
 Nothing is ever reset in place; the next period simply has no row yet.**
 
 A period is a day for `daily` and `weekends` chores (Saturdays and Sundays
-only) and an ISO week starting Monday for `weekly` ones. It's identified by
-`period_start`, its first local date, from `chorePeriodStart(frequency, date)`
+only), an ISO week starting Monday for `weekly`, and a selected day for
+`custom_weekdays`. `every_n_weeks` uses an anchored N-week window; `monthly`
+uses the calendar month. Each window allows one completion. It's identified by
+`period_start`, its first local date, from `chorePeriodStart(frequency, date, params)`
 in `src/recurrence.ts`. `(chore_id, period_start)` is unique. The app creates
 the row the first time anyone opens or works on the chore in that period:
 
 ```ts
 import { chorePeriodStart, localDate } from '@chore/db/recurrence';
 
-const periodStart = chorePeriodStart(chore.frequency, localDate(timeZone));
+const periodStart = chorePeriodStart(chore.frequency, localDate(timeZone), chore);
 if (periodStart) {
 	await tx
 		.insert(choreInstances)
@@ -735,7 +747,9 @@ and lives in `src/streaks.ts`.
   member must have qualified. The result also counts the exceptions used
   inside the streak ("5 Days · 1 exception").
 - **What is due.** Daily chores each day, `weekends` chores on Saturdays and
-  Sundays, `weekly` chores on the Sunday of their week. A due period with no
+  Sundays, selected weekdays on those days, and `weekly` chores on Sunday.
+  N-week windows and monthly chores count on their final day, regardless of
+  an earlier display due date. Intervening days do not count as misses. A due period with no
   `chore_instances` row is missed (attributed to `chores.assigned_member_id`;
   a rotation chore with no row has no known turn-holder and is left out).
   Periods that ended before the chore was created don't count.

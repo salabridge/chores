@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm';
 import {
 	check,
+	date,
 	index,
 	integer,
 	pgPolicy,
@@ -75,6 +76,13 @@ export const chores = pgTable(
 		 * frequencies. See `choreDueDate()` in ../src/recurrence.ts.
 		 */
 		dueWeekday: smallint('due_weekday'),
+		/** Selected ISO weekdays as bits 0..6 (Monday..Sunday). */
+		weekdays: smallint('weekdays'),
+		intervalWeeks: smallint('interval_weeks'),
+		/** The ISO week containing this date starts the first N-week window. */
+		anchorDate: date('anchor_date'),
+		/** Optional due day; clamped to the last day of shorter months. */
+		dayOfMonth: smallint('day_of_month'),
 		/**
 		 * The household member doing the chore (a `household_members.id`, not an
 		 * auth user id, so managed kids without a login can be assigned).
@@ -129,6 +137,18 @@ export const chores = pgTable(
 		check(
 			'chores_due_weekday_weekly_check',
 			sql`${t.dueWeekday} is null or ${t.frequency} = 'weekly'`,
+		),
+		check(
+			'chores_weekdays_check',
+			sql`(${t.frequency}::text = 'custom_weekdays' and ${t.weekdays} is not null and ${t.weekdays} between 1 and 127) or (${t.frequency}::text <> 'custom_weekdays' and ${t.weekdays} is null)`,
+		),
+		check(
+			'chores_interval_weeks_check',
+			sql`(${t.frequency}::text = 'every_n_weeks' and ${t.intervalWeeks} is not null and ${t.intervalWeeks} between 1 and 52 and ${t.anchorDate} is not null) or (${t.frequency}::text <> 'every_n_weeks' and ${t.intervalWeeks} is null and ${t.anchorDate} is null)`,
+		),
+		check(
+			'chores_day_of_month_check',
+			sql`${t.dayOfMonth} is null or (${t.frequency}::text = 'monthly' and ${t.dayOfMonth} between 1 and 31)`,
 		),
 		pgPolicy('chores_select', {
 			for: 'select',

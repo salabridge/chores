@@ -32,8 +32,8 @@ export async function openChoresFor(
 	today: string,
 ): Promise<SuggestedChore[]> {
 	// One round trip: the instance read is already bounded by the household
-	// and the last week, so it doesn't need to wait for the due chore ids.
-	const since = addDays(today, -7);
+	// and the longest supported recurrence window, so it doesn't need to wait for the due chore ids.
+	const since = addDays(today, -363);
 	const [rows, instances, skips] = await Promise.all([
 		db
 			.select({
@@ -41,6 +41,10 @@ export async function openChoresFor(
 				title: chores.title,
 				type: chores.type,
 				frequency: chores.frequency,
+				weekdays: chores.weekdays,
+				intervalWeeks: chores.intervalWeeks,
+				anchorDate: chores.anchorDate,
+				dayOfMonth: chores.dayOfMonth,
 				assignedMemberId: chores.assignedMemberId,
 			})
 			.from(chores)
@@ -91,7 +95,7 @@ export async function openChoresFor(
 	]);
 
 	const due = rows.flatMap((chore) => {
-		const periodStart = chorePeriodStart(chore.frequency, today);
+		const periodStart = chorePeriodStart(chore.frequency, today, chore);
 		return periodStart ? [{ chore, periodStart }] : [];
 	});
 	if (due.length === 0) return [];

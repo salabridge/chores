@@ -18,6 +18,9 @@ vi.mock('#lib/server/chore-duplicate.js', () => ({
 	loadDuplicateSource: mocks.loadDuplicateSource,
 }));
 
+vi.mock('#lib/server/household-today.js', () => ({
+	householdToday: async () => '2026-12-02',
+}));
 const { load } = await import('./+page.server.ts');
 
 const members = [{ id: 'mia', name: 'Mia' }];
@@ -53,7 +56,11 @@ beforeEach(() => {
 
 describe('chores/new load', () => {
 	it('has no duplicate without ?from=', async () => {
-		expect(await run('')).toEqual({ members, duplicate: null });
+		expect(await run('')).toEqual({
+			members,
+			defaultAnchorDate: '2026-12-02',
+			duplicate: null,
+		});
 		expect(mocks.loadDuplicateSource).not.toHaveBeenCalled();
 	});
 

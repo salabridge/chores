@@ -488,3 +488,76 @@ describe('help out (SB-75)', () => {
 		);
 	});
 });
+
+describe('monthly due dates', () => {
+	it('clamps the due day and reports overdue only after that date', () => {
+		const chore = {
+			frequency: 'monthly' as const,
+			dueWeekday: null,
+			dayOfMonth: 31,
+		};
+		expect(dueDayFor(chore, '2028-02-01', '2028-02-28')).toMatchObject({
+			date: '2028-02-29',
+			state: 'upcoming',
+		});
+		const due = dueDayFor(chore, '2028-02-01', '2028-02-29');
+		expect(personalSubtitle(personal({ frequency: 'monthly', due }))).toBe(
+			'Due today',
+		);
+		expect(
+			personalSubtitle(
+				personal({
+					frequency: 'monthly',
+					due: dueDayFor(
+						{ ...chore, dayOfMonth: 15 },
+						'2028-02-01',
+						'2028-02-16',
+					),
+				}),
+			),
+		).toBe('Was due day 15');
+	});
+	it('sorts upcoming monthly and weekly chores by calendar date', () => {
+		const data = buildToday({
+			member: { id: 'mia', name: 'Mia' },
+			points: 0,
+			streak: { days: 0, exceptions: 0 },
+			week: {
+				label: 'Nov 30–Dec 6',
+				number: 49,
+				days: [
+					{ date: '2026-11-30', letter: 'M', dayOfMonth: 30, active: false },
+				],
+				done: 0,
+				due: 0,
+				points: 0,
+			},
+			personal: [
+				personal({
+					choreId: 'month',
+					frequency: 'monthly',
+					due: dueDayFor(
+						{ frequency: 'monthly', dueWeekday: null, dayOfMonth: 14 },
+						'2026-12-01',
+						'2026-12-02',
+					),
+				}),
+				personal({
+					choreId: 'week',
+					frequency: 'weekly',
+					due: dueDayFor(
+						{ frequency: 'weekly', dueWeekday: 5 },
+						'2026-11-30',
+						'2026-12-02',
+					),
+				}),
+			],
+			rotations: [],
+		});
+		expect(data.later.map((item) => item.choreId)).toEqual(['week', 'month']);
+		expect(data.later[1]).toMatchObject({
+			dueDate: '2026-12-14',
+			subtitle: 'Due day 14',
+		});
+	});
+});

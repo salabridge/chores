@@ -1,4 +1,10 @@
-import { addDays, choreDueDate, chorePeriodStart } from '@chore/db/recurrence';
+import type { RecurrenceParams } from '@chore/db/recurrence';
+import {
+	addDays,
+	choreDueDate,
+	chorePeriodStart,
+	periodEnd,
+} from '@chore/db/recurrence';
 import { nextEligibleMember, type RotationSlot } from '@chore/db/rotation';
 import type { ChoreFrequency } from '@chore/db/schema';
 
@@ -14,7 +20,7 @@ export const CALENDAR_LOOKBACK_DAYS = 7;
 /** How long a chore with a due time shows for on the calendar, in minutes. */
 const TIMED_EVENT_MINUTES = 30;
 
-export interface CalendarChore {
+export interface CalendarChore extends RecurrenceParams {
 	id: string;
 	title: string;
 	/** The "Parent Note". */
@@ -83,25 +89,22 @@ function periodsBetween(
 	to: string,
 ): { periodStart: string; date: string; days: number }[] {
 	const out: { periodStart: string; date: string; days: number }[] = [];
-	if (chore.frequency === 'weekly') {
-		// The week containing `from` through the week containing `to`.
-		let monday = chorePeriodStart('weekly', from) as string;
-		for (; monday <= to; monday = addDays(monday, 7)) {
-			const due = choreDueDate('weekly', monday, chore.dueWeekday);
-			const period = due
-				? { periodStart: monday, date: due, days: 1 }
-				: { periodStart: monday, date: monday, days: 7 };
-			// The first week can start before `from` (and a due day in it can be
-			// before `from` too). Keep it only if the entry reaches into the window.
-			if (addDays(period.date, period.days) > from) out.push(period);
-		}
-		return out;
-	}
+
+	const seen = new Set<string>();
 	for (let day = from; day <= to; day = addDays(day, 1)) {
-		// `daily` is every day; `weekends` returns null on a weekday.
-		const periodStart = chorePeriodStart(chore.frequency, day);
-		if (periodStart) out.push({ periodStart, date: day, days: 1 });
+		const start = chorePeriodStart(chore.frequency, day, chore);
+		if (!start || seen.has(start)) continue;
+		seen.add(start);
+		const end = periodEnd(chore.frequency, start, chore);
+		const due = choreDueDate(chore.frequency, start, chore.dueWeekday, chore);
+		const date = due ?? start;
+		const days = due
+			? 1
+			: Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+		if (date <= to && addDays(date, days) > from)
+			out.push({ periodStart: start, date, days });
 	}
+
 	return out;
 }
 
@@ -156,8 +159,7 @@ export function choreOccurrences(input: CalendarInput): ChoreOccurrence[] {
 				projecting &&
 				// Still open: a weekly chore whose due day has passed can be done
 				// until the week ends, so this is the period the active turn is on.
-				addDays(period.periodStart, chore.frequency === 'weekly' ? 7 : 1) >
-					input.today
+				periodEnd(chore.frequency, period.periodStart, chore) >= input.today
 			) {
 				assigneeId = projected;
 				projected =

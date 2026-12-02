@@ -67,9 +67,9 @@ export async function householdStreaks(
 
 	const today = localDate(timeZone, options.now);
 	const from = addDays(today, -lookbackDays);
-	// Pad the instant bound by a day each way so every local date in range is
-	// covered whatever the offset; resolveDueChores() does the exact check.
-	const since = new Date(`${addDays(from, -1)}T00:00:00Z`);
+	// Include completions made early in the longest supported (52-week) window,
+	// plus a day for time zone offsets; resolveDueChores() checks local dates.
+	const since = new Date(`${addDays(from, -364)}T00:00:00Z`);
 
 	const [members, choreRows, instances, completions, skips] = await Promise.all(
 		[
@@ -88,6 +88,10 @@ export async function householdStreaks(
 				.select({
 					id: chores.id,
 					frequency: chores.frequency,
+					weekdays: chores.weekdays,
+					intervalWeeks: chores.intervalWeeks,
+					anchorDate: chores.anchorDate,
+					dayOfMonth: chores.dayOfMonth,
 					assignedMemberId: chores.assignedMemberId,
 					createdAt: chores.createdAt,
 					archivedAt: chores.archivedAt,
@@ -105,7 +109,7 @@ export async function householdStreaks(
 				.where(
 					and(
 						eq(choreInstances.householdId, householdId),
-						gte(choreInstances.periodStart, addDays(from, -7)),
+						gte(choreInstances.periodStart, addDays(from, -363)),
 					),
 				),
 			tx
@@ -137,7 +141,7 @@ export async function householdStreaks(
 					and(
 						eq(choreSkips.householdId, householdId),
 						eq(chores.type, 'personal'),
-						gte(choreSkips.periodStart, addDays(from, -7)),
+						gte(choreSkips.periodStart, addDays(from, -363)),
 					),
 				),
 		],

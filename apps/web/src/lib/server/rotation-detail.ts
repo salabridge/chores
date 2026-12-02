@@ -197,6 +197,7 @@ export async function loadRotationDetail(
 	const periodStart = chorePeriodStart(
 		chore.frequency,
 		await householdToday(viewer.householdId, now),
+		chore,
 	);
 	const instance = periodStart
 		? await findInstance(choreId, periodStart)
@@ -262,7 +263,7 @@ export async function loadRotationDetail(
 		title: chore.title,
 		description: chore.description,
 		points: chore.points,
-		schedule: scheduleLabel(chore.frequency, chore.dueWeekday),
+		schedule: scheduleLabel(chore.frequency, chore.dueWeekday, chore),
 		scope: rotation.scope,
 		scopeLabel: rotation.scopeLabel,
 		members,
@@ -378,6 +379,7 @@ async function prepare(
 	const periodStart = chorePeriodStart(
 		chore.frequency,
 		await householdToday(householdId),
+		chore,
 	);
 	if (!periodStart) {
 		throw new RotationDetailError("This chore isn't due today.", 409);

@@ -109,6 +109,10 @@ export async function loadCalendarFeed(
 				description: chores.description,
 				type: chores.type,
 				frequency: chores.frequency,
+				weekdays: chores.weekdays,
+				intervalWeeks: chores.intervalWeeks,
+				anchorDate: chores.anchorDate,
+				dayOfMonth: chores.dayOfMonth,
 				dueTime: chores.dueTime,
 				dueLabel: chores.dueLabel,
 				dueWeekday: chores.dueWeekday,
@@ -149,7 +153,7 @@ export async function loadCalendarFeed(
 		type: c.type as CalendarChore['type'],
 	}));
 	const choreIds = feedChores.map((c) => c.id);
-	// A weekly chore's Monday can be up to six days before the window starts.
+	// A 52-week occurrence may have started 363 days before the feed window.
 	const instances = choreIds.length
 		? await db
 				.select({
@@ -164,7 +168,7 @@ export async function loadCalendarFeed(
 						inArray(choreInstances.choreId, choreIds),
 						gte(
 							choreInstances.periodStart,
-							addDays(today, -CALENDAR_LOOKBACK_DAYS - 7),
+							addDays(today, -CALENDAR_LOOKBACK_DAYS - 363),
 						),
 						lte(
 							choreInstances.periodStart,

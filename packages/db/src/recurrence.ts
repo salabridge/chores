@@ -10,6 +10,58 @@ import type { ChoreFrequency } from '../schema/chore-frequency.ts';
  * server's time zone. Use `localDate()` to get "today" for a time zone.
  */
 
+/** Frequency-specific parameters. Weekdays is a bitmask: Monday = 1, Sunday = 64. */
+export interface RecurrenceParams {
+	weekdays?: number | null;
+	intervalWeeks?: number | null;
+	anchorDate?: string | null;
+	dayOfMonth?: number | null;
+}
+
+export function recurrenceError(
+	frequency: ChoreFrequency,
+	params: RecurrenceParams,
+): string | null {
+	if (
+		frequency === 'custom_weekdays' &&
+		(!Number.isInteger(params.weekdays) ||
+			Number(params.weekdays) < 1 ||
+			Number(params.weekdays) > 127)
+	)
+		return 'Choose at least one weekday.';
+	if (frequency === 'every_n_weeks') {
+		if (
+			!Number.isInteger(params.intervalWeeks) ||
+			Number(params.intervalWeeks) < 1 ||
+			Number(params.intervalWeeks) > 52
+		)
+			return 'Choose an interval from 1 to 52 weeks.';
+		try {
+			if (!params.anchorDate) return 'Choose a start date.';
+			parse(params.anchorDate);
+		} catch {
+			return 'Choose a valid start date.';
+		}
+	}
+	if (
+		frequency === 'monthly' &&
+		params.dayOfMonth != null &&
+		(!Number.isInteger(params.dayOfMonth) ||
+			params.dayOfMonth < 1 ||
+			params.dayOfMonth > 31)
+	)
+		return 'Choose a day from 1 to 31, or Any day.';
+	return null;
+}
+
+function validateRecurrence(
+	frequency: ChoreFrequency,
+	params: RecurrenceParams,
+) {
+	const error = recurrenceError(frequency, params);
+	if (error) throw new RangeError(error);
+}
+
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function parse(date: string): Date {
@@ -35,16 +87,21 @@ export function addDays(date: string, days: number): string {
 
 /**
  * The `period_start` of the period containing `date`, or `null` when the
- * chore doesn't occur that day (`weekends` on a weekday):
+ * chore doesn't occur that day (an unselected weekday or before the anchor week):
  *
  * - `daily`: the date itself.
  * - `weekly`: the Monday of its ISO week.
  * - `weekends`: the date itself on Saturday or Sunday, otherwise `null`.
+ * - `custom_weekdays`: the date itself on selected weekdays, otherwise `null`.
+ * - `every_n_weeks`: the Monday starting the containing N-week window.
+ * - `monthly`: the first of the calendar month.
  */
 export function chorePeriodStart(
 	frequency: ChoreFrequency,
 	date: string,
+	params: RecurrenceParams = {},
 ): string | null {
+	validateRecurrence(frequency, params);
 	const d = parse(date);
 	const dow = d.getUTCDay(); // 0 = Sunday
 	switch (frequency) {
@@ -52,6 +109,24 @@ export function chorePeriodStart(
 			return date;
 		case 'weekly':
 			return addDays(date, -((dow + 6) % 7));
+		case 'custom_weekdays':
+			return (Number(params.weekdays) & (1 << ((dow + 6) % 7))) !== 0
+				? date
+				: null;
+		case 'every_n_weeks': {
+			const anchor = chorePeriodStart(
+				'weekly',
+				params.anchorDate as string,
+			) as string;
+			if (date < anchor) return null;
+			const days = Math.floor(
+				(d.getTime() - parse(anchor).getTime()) / 86400000,
+			);
+			const length = Number(params.intervalWeeks) * 7;
+			return addDays(anchor, Math.floor(days / length) * length);
+		}
+		case 'monthly':
+			return `${date.slice(0, 7)}-01`;
 		case 'weekends':
 			return dow === 0 || dow === 6 ? date : null;
 	}
@@ -64,12 +139,28 @@ export function chorePeriodStart(
 export function previousPeriodStart(
 	frequency: ChoreFrequency,
 	periodStart: string,
+	params: RecurrenceParams = {},
 ): string {
+	validateRecurrence(frequency, params);
 	switch (frequency) {
 		case 'daily':
 			return addDays(periodStart, -1);
 		case 'weekly':
 			return addDays(periodStart, -7);
+		case 'custom_weekdays':
+			for (let offset = 1; offset <= 7; offset++) {
+				const day = addDays(periodStart, -offset);
+				if (chorePeriodStart(frequency, day, params)) return day;
+			}
+			throw new RangeError('Choose at least one weekday.');
+		case 'every_n_weeks':
+			return addDays(periodStart, -Number(params.intervalWeeks) * 7);
+		case 'monthly': {
+			const d = parse(periodStart);
+			d.setUTCDate(1);
+			d.setUTCMonth(d.getUTCMonth() - 1);
+			return format(d);
+		}
 		case 'weekends': {
 			// Sunday -> Saturday; Saturday -> the Sunday before.
 			const dow = parse(periodStart).getUTCDay();
@@ -95,17 +186,25 @@ export function isoWeekday(date: string): IsoWeekday {
 
 /**
  * The local date a chore is due in the period starting at `periodStart`, or
- * `null` when it has no particular day (SB-71). Only a `weekly` chore with a
- * `due_weekday` has one: `periodStart` (the Monday) plus `dueWeekday - 1`.
- *
- * The period is still the whole ISO week: a chore due Thursday can be done
- * any day that week, and streaks and rotation turns don't look at this.
+ * `null` when it has no particular day. Weekly chores use their ISO weekday;
+ * monthly chores use their day of month, clamped to the last day of short months.
+ * The due date is a display hint: the whole window remains completable, and
+ * streaks and rotation turns use the window boundaries.
  */
 export function choreDueDate(
 	frequency: ChoreFrequency,
 	periodStart: string,
 	dueWeekday: number | null | undefined,
+	params: RecurrenceParams = {},
 ): string | null {
+	validateRecurrence(frequency, params);
+	if (frequency === 'monthly' && params.dayOfMonth != null) {
+		const end = periodEnd(frequency, periodStart, params);
+		return addDays(
+			periodStart,
+			Math.min(params.dayOfMonth, Number(end.slice(8))) - 1,
+		);
+	}
 	if (frequency !== 'weekly' || dueWeekday == null) return null;
 	if (!isIsoWeekday(dueWeekday)) {
 		throw new RangeError(`Expected a weekday from 1 to 7, got ${dueWeekday}`);
@@ -146,4 +245,22 @@ export function isValidTimeZone(timeZone: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** Inclusive end of an occurrence window; streaks only count misses after this day. */
+export function periodEnd(
+	frequency: ChoreFrequency,
+	start: string,
+	params: RecurrenceParams = {},
+): string {
+	validateRecurrence(frequency, params);
+	if (frequency === 'weekly') return addDays(start, 6);
+	if (frequency === 'every_n_weeks')
+		return addDays(start, Number(params.intervalWeeks) * 7 - 1);
+	if (frequency === 'monthly') {
+		const d = parse(start);
+		d.setUTCMonth(d.getUTCMonth() + 1, 0);
+		return format(d);
+	}
+	return start;
 }

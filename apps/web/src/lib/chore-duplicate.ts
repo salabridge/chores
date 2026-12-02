@@ -1,9 +1,11 @@
+import type { RecurrenceParams } from '@chore/db/recurrence';
 import {
 	type ChoreDraft,
 	type ChoreKind,
 	dueWeekdayFor,
 	type Frequency,
 	newStageKey,
+	recurrenceFor,
 } from './chore-creator.ts';
 
 // "Duplicate as…" (SB-64): `/chores/new?from=<choreId>&kind=<kind>` opens the
@@ -12,7 +14,7 @@ import {
 // is bundled into the client.
 
 /** A chore as the creator needs it to prefill a copy. */
-export interface DuplicateSource {
+export interface DuplicateSource extends RecurrenceParams {
 	id: string;
 	title: string;
 	note: string | null;
@@ -70,6 +72,7 @@ export function duplicateDraft(
 			points: s.points,
 		})),
 		frequency: source.frequency,
+		...recurrenceFor(source.frequency, source),
 		dueWeekday: dueWeekdayFor(source.frequency, source.dueWeekday),
 		points: source.points,
 		assigneeId,

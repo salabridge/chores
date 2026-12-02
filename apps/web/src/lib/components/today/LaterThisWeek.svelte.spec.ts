@@ -43,3 +43,15 @@ describe('LaterThisWeek.svelte', () => {
 		expect(page.getByTestId('later-this-week').elements()).toHaveLength(0);
 	});
 });
+
+it('describes upcoming monthly chores without calling them weekly', async () => {
+	render(LaterThisWeek, {
+		items: [{ ...weeklyDueToday.later[0], dueDate: '2026-12-31' }],
+	});
+	await expect
+		.element(page.getByText('Due later', { exact: true }))
+		.toBeVisible();
+	await expect
+		.element(page.getByText('1 chore due on a later day'))
+		.toBeVisible();
+});

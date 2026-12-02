@@ -93,7 +93,7 @@ export async function loadHouseholdOverview(
 			.where(
 				and(
 					eq(choreSkips.householdId, householdId),
-					gte(choreSkips.periodStart, addDays(localDate('UTC', now), -8)),
+					gte(choreSkips.periodStart, addDays(localDate('UTC', now), -364)),
 				),
 			),
 		// The same family streak (SB-28) the kids see on Today, the Rewards Shop
@@ -114,7 +114,7 @@ export async function loadHouseholdOverview(
 	// A skipped rotation turn has already moved on, so its loop stays listed.
 	const skipped = new Set(skips.map((s) => skipKey(s.choreId, s.periodStart)));
 	const dueChores = choreRows.flatMap((chore) => {
-		const periodStart = chorePeriodStart(chore.frequency, today);
+		const periodStart = chorePeriodStart(chore.frequency, today, chore);
 		if (!periodStart) return [];
 		if (
 			chore.type === 'personal' &&
@@ -260,6 +260,10 @@ export async function loadHouseholdOverview(
 			dueLabel: chore.dueLabel,
 			dueTime: chore.dueTime,
 			frequency: chore.frequency,
+			weekdays: chore.weekdays,
+			intervalWeeks: chore.intervalWeeks,
+			anchorDate: chore.anchorDate,
+			dayOfMonth: chore.dayOfMonth,
 			dueWeekday: chore.dueWeekday,
 		});
 		const owner = isLoop
@@ -350,6 +354,10 @@ export async function loadHouseholdOverview(
 						dueTime: chore.dueTime,
 						dueLabel: chore.dueLabel,
 						frequency: chore.frequency,
+						weekdays: chore.weekdays,
+						intervalWeeks: chore.intervalWeeks,
+						anchorDate: chore.anchorDate,
+						dayOfMonth: chore.dayOfMonth,
 						dueWeekday: chore.dueWeekday,
 					}),
 					dueToday,

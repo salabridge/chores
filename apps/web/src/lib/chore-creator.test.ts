@@ -166,6 +166,10 @@ describe('toCreateInput', () => {
 		expect(input).toEqual({
 			title: 'Run Dishwasher',
 			note: null,
+			weekdays: null,
+			intervalWeeks: null,
+			anchorDate: null,
+			dayOfMonth: null,
 			kind: 'personal',
 			frequency: 'daily',
 			dueWeekday: null,
@@ -431,5 +435,69 @@ describe('stage points', () => {
 				stages: [{ title: 'One', hint: null, points: -2 }],
 			}),
 		).toBeTruthy();
+	});
+});
+
+describe('repeat parameters', () => {
+	it('validates and serializes each schedule, clearing irrelevant parameters', () => {
+		const selected = toCreateInput(
+			valid({
+				frequency: 'custom_weekdays',
+				weekdays: 21,
+				intervalWeeks: 2,
+				anchorDate: '2026-12-02',
+				dayOfMonth: 31,
+			}),
+		);
+		expect(selected).toMatchObject({
+			weekdays: 21,
+			intervalWeeks: null,
+			anchorDate: null,
+			dayOfMonth: null,
+		});
+		expect(createInputError(selected)).toBeNull();
+		expect(createInputError({ ...selected, weekdays: 0 })).toBe(
+			'Choose at least one weekday.',
+		);
+		const interval = toCreateInput(
+			valid({
+				frequency: 'every_n_weeks',
+				intervalWeeks: 2,
+				anchorDate: '2026-12-02',
+			}),
+		);
+		expect(createInputError(interval)).toBeNull();
+		expect(createInputError({ ...interval, intervalWeeks: 0 })).toContain(
+			'1 to 52',
+		);
+		expect(
+			createInputError({ ...interval, anchorDate: '2026-02-30' }),
+		).toContain('valid start date');
+		const monthly = toCreateInput(
+			valid({ frequency: 'monthly', dayOfMonth: 31 }),
+		);
+		expect(createInputError(monthly)).toBeNull();
+		expect(createInputError({ ...monthly, dayOfMonth: 32 })).toContain(
+			'1 to 31',
+		);
+	});
+	it('round-trips schedule parameters through editing and summary labels', () => {
+		expect(
+			frequencySummary({
+				...valid(),
+				frequency: 'custom_weekdays',
+				weekdays: 21,
+			}),
+		).toBe('Mon / Wed / Fri • 10 pts');
+		expect(
+			frequencySummary({
+				...valid(),
+				frequency: 'every_n_weeks',
+				intervalWeeks: 2,
+			}),
+		).toBe('Every 2 weeks • 10 pts');
+		expect(
+			frequencySummary({ ...valid(), frequency: 'monthly', dayOfMonth: 31 }),
+		).toBe('Monthly · Day 31 • 10 pts');
 	});
 });

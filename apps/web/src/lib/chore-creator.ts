@@ -1,10 +1,19 @@
+import type { RecurrenceParams } from '@chore/db/recurrence';
+import { recurrenceError } from '@chore/db/recurrence';
 // What the Chore Creator (SB-48) edits, as plain data shared by the form, the
 // remote function, and the tests. No server imports: this is bundled into the
 // client, and the same validation runs again on the server.
 
 import { type IsoWeekday, isIsoWeekday, scheduleLabel } from './weekdays.ts';
 
-export const FREQUENCIES = ['daily', 'weekly', 'weekends'] as const;
+export const FREQUENCIES = [
+	'daily',
+	'weekly',
+	'weekends',
+	'custom_weekdays',
+	'every_n_weeks',
+	'monthly',
+] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 
 /** The presets the creator offers; the database accepts any non-negative integer. */
@@ -36,7 +45,7 @@ export interface StageDraft {
  * split a total evenly across the stages (`splitPoints`), but only the
  * resulting per-stage numbers are saved.
  */
-export interface ChoreDraft {
+export interface ChoreDraft extends RecurrenceParams {
 	title: string;
 	note: string;
 	/** Personal chore / Assign Individual vs Household Rotation (one choice, shown twice). */
@@ -115,7 +124,14 @@ export const exampleDraft = (): ChoreDraft => ({
 });
 
 export const frequencyLabel = (frequency: Frequency) =>
-	({ daily: 'Daily', weekly: 'Weekly', weekends: 'Weekends' })[frequency];
+	({
+		daily: 'Daily',
+		weekly: 'Weekly',
+		weekends: 'Weekends',
+		custom_weekdays: 'Selected days',
+		every_n_weeks: 'Every N weeks',
+		monthly: 'Monthly',
+	})[frequency];
 
 /**
  * The due day that is saved with this frequency: the chosen day for a weekly
@@ -133,9 +149,14 @@ export const dueWeekdayFor = (
  */
 export const frequencySummary = (
 	draft: Pick<ChoreDraft, 'frequency' | 'points'> &
-		Partial<Pick<ChoreDraft, 'dueWeekday' | 'useStages' | 'stages'>>,
+		Partial<
+			Pick<
+				ChoreDraft,
+				'dueWeekday' | 'useStages' | 'stages' | keyof RecurrenceParams
+			>
+		>,
 ) =>
-	`${scheduleLabel(draft.frequency, dueWeekdayFor(draft.frequency, draft.dueWeekday))} • ${totalPoints(draft)} pts`;
+	`${scheduleLabel(draft.frequency, dueWeekdayFor(draft.frequency, draft.dueWeekday), draft)} • ${totalPoints(draft)} pts`;
 
 /** The grey hint under the points chips. */
 export function pointsHint(draft: Pick<ChoreDraft, 'frequency' | 'useStages'>) {
@@ -222,12 +243,14 @@ export interface DraftErrors {
 	/** By stage key. */
 	stage: Record<string, { title?: string; hint?: string; points?: string }>;
 	points?: string;
+	recurrence?: string;
 	assignee?: string;
 }
 
 export const hasErrors = (errors: DraftErrors) =>
 	Boolean(
-		errors.title ||
+		errors.recurrence ||
+			errors.title ||
 			errors.note ||
 			errors.stages ||
 			errors.points ||
@@ -238,6 +261,8 @@ export const hasErrors = (errors: DraftErrors) =>
 /** Whether the draft can be saved or continued, worded for the form. */
 export function validateDraft(draft: ChoreDraft): DraftErrors {
 	const errors: DraftErrors = { stage: {} };
+	const recurrenceProblem = recurrenceError(draft.frequency, draft);
+	if (recurrenceProblem) errors.recurrence = recurrenceProblem;
 
 	const title = draft.title.trim();
 	if (!title) errors.title = 'Give the chore a title.';
@@ -276,7 +301,7 @@ export function validateDraft(draft: ChoreDraft): DraftErrors {
 }
 
 /** What the server accepts to create a chore. Trimmed, with empty values as null. */
-export interface CreateChoreInput {
+export interface CreateChoreInput extends RecurrenceParams {
 	title: string;
 	note: string | null;
 	kind: ChoreKind;
@@ -296,6 +321,7 @@ export function toCreateInput(draft: ChoreDraft): CreateChoreInput {
 		note: draft.note.trim() || null,
 		kind: draft.kind,
 		frequency: draft.frequency,
+		...recurrenceFor(draft.frequency, draft),
 		dueWeekday: dueWeekdayFor(draft.frequency, draft.dueWeekday),
 		points: draft.points,
 		assigneeId: draft.kind === 'personal' ? draft.assigneeId : null,
@@ -315,9 +341,11 @@ export function createInputError(input: CreateChoreInput): string | null {
 	if (input.kind !== 'personal' && input.kind !== 'rotation')
 		return 'Choose Personal Chore or Household Rotation.';
 	if (!(FREQUENCIES as readonly string[]).includes(input.frequency))
-		return 'Choose Daily, Weekly, or Weekends.';
+		return 'Choose a repeat frequency.';
 	if (input.dueWeekday != null && !isIsoWeekday(input.dueWeekday))
 		return 'Choose a day of the week, or Any day.';
+	const recurrenceProblem = recurrenceError(input.frequency, input);
+	if (recurrenceProblem) return recurrenceProblem;
 	if (!Array.isArray(input.stages)) return 'The stages are not valid.';
 	const errors = validateDraft({
 		title: String(input.title ?? ''),
@@ -331,6 +359,7 @@ export function createInputError(input: CreateChoreInput): string | null {
 			points: s?.points as number,
 		})),
 		frequency: input.frequency,
+		...recurrenceFor(input.frequency, input),
 		dueWeekday: null,
 		points: input.points,
 		assigneeId: input.assigneeId,
@@ -348,7 +377,7 @@ export function createInputError(input: CreateChoreInput): string | null {
 }
 
 /** A saved chore, as the edit form loads it (SB-63). */
-export interface EditableChore {
+export interface EditableChore extends RecurrenceParams {
 	title: string;
 	description: string | null;
 	type: ChoreKind;
@@ -374,6 +403,7 @@ export const choreToDraft = (chore: EditableChore): ChoreDraft => ({
 		points: s.points,
 	})),
 	frequency: chore.frequency,
+	...recurrenceFor(chore.frequency, chore),
 	dueWeekday: dueWeekdayFor(chore.frequency, chore.dueWeekday),
 	points: chore.points,
 	assigneeId: chore.type === 'personal' ? chore.assignedMemberId : null,
@@ -435,3 +465,19 @@ export function stagesSummary(draft: ChoreDraft): string {
 
 /** The id of the Chore Setup form, so buttons outside it (the page header) can submit it. */
 export const CHORE_FORM_ID = 'chore-setup-form';
+
+/** Clear parameters that no longer apply when a parent changes frequency. */
+export function recurrenceFor(
+	frequency: Frequency,
+	params: RecurrenceParams,
+): RecurrenceParams {
+	return {
+		weekdays:
+			frequency === 'custom_weekdays' ? (params.weekdays ?? null) : null,
+		intervalWeeks:
+			frequency === 'every_n_weeks' ? (params.intervalWeeks ?? null) : null,
+		anchorDate:
+			frequency === 'every_n_weeks' ? (params.anchorDate ?? null) : null,
+		dayOfMonth: frequency === 'monthly' ? (params.dayOfMonth ?? null) : null,
+	};
+}

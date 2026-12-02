@@ -1,3 +1,5 @@
+import type { RecurrenceParams } from '@chore/db/recurrence';
+import type { ChoreFrequency } from '@chore/db/schema';
 // What the Household Overview (SB-46) shows, as plain data that the server
 // load, the components and the tests share. No server imports here: this
 // file is bundled into the client.
@@ -213,16 +215,18 @@ export function rotationChain(
 }
 
 /** "Next handoff at 8:00 PM"; once today's turn is done, the next period. */
-export function handoffText(input: {
-	dueToday: boolean;
-	/** Today's turn is done (as opposed to the chore not occurring today). */
-	doneToday: boolean;
-	dueTime: string | null;
-	dueLabel: string | null;
-	frequency: 'daily' | 'weekly' | 'weekends';
-	/** A weekly chore's due day (SB-71), or null/absent. */
-	dueWeekday?: number | null;
-}): string {
+export function handoffText(
+	input: RecurrenceParams & {
+		dueToday: boolean;
+		/** Today's turn is done (as opposed to the chore not occurring today). */
+		doneToday: boolean;
+		dueTime: string | null;
+		dueLabel: string | null;
+		frequency: ChoreFrequency;
+		/** A weekly chore's due day (SB-71), or null/absent. */
+		dueWeekday?: number | null;
+	},
+): string {
 	if (!input.dueToday) {
 		// Neither due nor done: it doesn't occur today, so this period is still ahead.
 		if (!input.doneToday && input.frequency === 'weekends') {
@@ -232,6 +236,9 @@ export function handoffText(input: {
 			daily: 'tomorrow',
 			weekly: 'next week',
 			weekends: 'next weekend',
+			custom_weekdays: 'on the next scheduled day',
+			every_n_weeks: 'next period',
+			monthly: 'next month',
 		}[input.frequency];
 		return `Next handoff ${next}`;
 	}
@@ -242,6 +249,8 @@ export function handoffText(input: {
 	if (input.dueTime) return `Next handoff at ${formatTime(input.dueTime)}`;
 	if (input.dueLabel) return `Next handoff ${input.dueLabel}`;
 	if (day) return `Next handoff ${day}`;
+	if (input.frequency === 'monthly') return 'Next handoff this month';
+	if (input.frequency === 'every_n_weeks') return 'Next handoff this period';
 	if (input.frequency === 'weekly') return 'Next handoff this week';
 	if (input.frequency === 'weekends') return 'Next handoff this weekend';
 	return 'Next handoff today';
@@ -330,15 +339,17 @@ export function rowActions(row: ChoreStatusRow) {
 }
 
 /** The "due" part of a row's context line. */
-export function dueText(input: {
-	status: ChoreStatus;
-	stageProgress: { done: number; total: number } | null;
-	dueLabel: string | null;
-	dueTime: string | null;
-	frequency: 'daily' | 'weekly' | 'weekends';
-	/** A weekly chore's due day (SB-71), or null/absent. */
-	dueWeekday?: number | null;
-}): string {
+export function dueText(
+	input: RecurrenceParams & {
+		status: ChoreStatus;
+		stageProgress: { done: number; total: number } | null;
+		dueLabel: string | null;
+		dueTime: string | null;
+		frequency: ChoreFrequency;
+		/** A weekly chore's due day (SB-71), or null/absent. */
+		dueWeekday?: number | null;
+	},
+): string {
 	if (input.status === 'completed') return 'done';
 	const stages = input.stageProgress;
 	if (stages && stages.total > 0) {
@@ -350,16 +361,22 @@ export function dueText(input: {
 	if (day) return `due ${day}`;
 	if (input.dueLabel) return input.dueLabel;
 	if (input.dueTime) return `by ${formatTime(input.dueTime)}`;
+	if (input.frequency === 'monthly') return 'due this month';
+	if (input.frequency === 'every_n_weeks') return 'due this period';
 	if (input.frequency === 'weekly') return 'due this week';
 	if (input.frequency === 'weekends') return 'due this weekend';
 	return 'due today';
 }
 
 /** "Thu" for a weekly chore with a due day (SB-71), otherwise null. */
-function weeklyDueDay(input: {
-	frequency: 'daily' | 'weekly' | 'weekends';
-	dueWeekday?: number | null;
-}): string | null {
+function weeklyDueDay(
+	input: RecurrenceParams & {
+		frequency: ChoreFrequency;
+		dueWeekday?: number | null;
+	},
+): string | null {
+	if (input.frequency === 'monthly' && input.dayOfMonth)
+		return `day ${input.dayOfMonth} (last day in shorter months)`;
 	return input.frequency === 'weekly' && isIsoWeekday(input.dueWeekday)
 		? weekdayShort(input.dueWeekday)
 		: null;

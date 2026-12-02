@@ -32,3 +32,5 @@
 		<VisualTestGrid stories={thisFile} theme={context.globals.theme} />
 	{/snippet}
 </Story>
+
+<Story name="Monthly due later" args={{ open: true, items: [{ ...weeklyDueToday.later[0], choreId: 'fridge', title: 'Clean the fridge', subtitle: 'Due day 31', dueDate: '2026-12-31' }] }} />
