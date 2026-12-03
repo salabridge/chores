@@ -237,7 +237,7 @@ export function handoffText(
 		dueWeekday?: number | null;
 	},
 ): string {
-	if (input.frequencyHistory?.length) {
+	if (input.frequencyHistory?.some((era) => era.until > input.today)) {
 		if (input.doneToday || !input.dueToday) {
 			let next = nextPeriodBoundary(input.frequency, input.today, input);
 			while (!chorePeriodStart(input.frequency, next, input))

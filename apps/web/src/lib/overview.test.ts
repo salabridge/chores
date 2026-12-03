@@ -265,6 +265,23 @@ describe('handoffText', () => {
 		).toBe('Next handoff Dec 5');
 	});
 
+	it.each(['2026-12-02', '2026-11-01'])(
+		'uses relative handoff text once schedule history ends on %s',
+		(until) => {
+			const schedule = {
+				...base,
+				dueToday: false,
+				frequencyHistory: [{ frequency: 'weekly' as const, until }],
+			};
+			expect(handoffText({ ...schedule, doneToday: true })).toBe(
+				'Next handoff tomorrow',
+			);
+			expect(handoffText({ ...schedule, frequency: 'weekends' })).toBe(
+				'Next handoff this weekend',
+			);
+		},
+	);
+
 	it('prefers a time, then a label, then the frequency', () => {
 		expect(handoffText({ ...base, dueTime: '20:00:00' })).toBe(
 			'Next handoff at 8:00 PM',
