@@ -10,6 +10,9 @@ describe('ParentSidebar.svelte', () => {
 			.element(page.getByRole('link', { name: 'Overview' }))
 			.toHaveAttribute('href', '/overview');
 		await expect
+			.element(page.getByRole('link', { name: 'Points', exact: true }))
+			.toHaveAttribute('href', '/points');
+		await expect
 			.element(page.getByRole('link', { name: 'Create & Assign' }))
 			.toHaveAttribute('href', '/chores/new');
 		await expect
