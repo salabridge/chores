@@ -1,10 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { choreToDraft } from '#lib/chore-creator.js';
-import {
-	isDoneThisPeriod,
-	listHouseholdMembers,
-	loadEditableChore,
-} from '#lib/server/chores.js';
+import { listHouseholdMembers, loadEditableChore } from '#lib/server/chores.js';
 import { requireParentProfile } from '#lib/server/guards.js';
 import { householdToday } from '#lib/server/household-today.js';
 import type { PageServerLoad } from './$types';
@@ -22,13 +18,6 @@ export const load: PageServerLoad = async ({ params }) => {
 		draft: choreToDraft(chore),
 		// Sent back with the save so a stale form is refused.
 		updatedAt: chore.updatedAt.toISOString(),
-		// Changing frequency is refused while the chore is done for this period.
-		frequencyLocked: await isDoneThisPeriod(
-			actor.householdId,
-			chore.id,
-			chore.frequency,
-			chore,
-		),
 		members: await listHouseholdMembers(actor.householdId),
 	};
 };

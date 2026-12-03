@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import { handoffText } from '#lib/overview.js';
 	import {
 		responsiveVisualTestParameters,
 		VisualTestGrid,
@@ -21,6 +22,25 @@
 <Story name="Nothing due today" args={{ rotations: upcomingRotations.slice(2) }} />
 
 <Story name="No rotations" args={{ rotations: [] }} />
+
+<Story
+	name="Frequency change in effect"
+	args={{
+		rotations: (['daily', 'weekends'] as const).map((frequency, index) => ({
+			...upcomingRotations[index],
+			dueToday: false,
+			handoff: handoffText({
+				today: '2026-12-02',
+				frequency,
+				frequencyHistory: [{ frequency: 'weekly', until: '2026-11-01' }],
+				dueToday: false,
+				doneToday: frequency === 'daily',
+				dueTime: null,
+				dueLabel: null,
+			}),
+		})),
+	}}
+/>
 
 <Story
 	name="Visual test"

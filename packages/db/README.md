@@ -965,6 +965,30 @@ gift ids being ignored, and the marker only moving forward. It also checks the F
 the one-row-per-user constraint. It deletes everything it created when it
 finishes.
 
+## Frequency changes
+
+Changing a chore's frequency or repeat parameters takes effect after its current
+occurrence window ends, using the household's local date. On a day when it does
+not occur, the change starts at the next scheduled occurrence. The edit form
+shows the requested schedule; Today and completion actions keep using the
+schedule in effect for that period.
+
+`chores.frequency_history` stores closed schedule eras (exclusive `until` dates,
+frequency, repeat parameters, and due weekday). The ordinary columns hold the
+latest requested schedule, which follows the final era. Editing again before a
+pending change takes effect replaces that pending schedule without moving its
+boundary. History is retained for streaks and calendar feeds.
+
+A first weekly, multiweek, or monthly window can start partway through its
+natural window. Its instance key is clamped to the effective date and its end
+remains the natural window's end. For example, daily → weekly edited Wednesday
+keeps Wednesday's daily instance, then uses Thursday–Sunday followed by normal
+Monday–Sunday weeks. Due dates earlier than that first start move to the start.
+
+Migration `0031` adds the history column and makes member removal use historical
+period ends. The PR Neon workflow runs `scripts/frequency-change-smoke.ts` after
+migrations to check SQL and TypeScript agree, without writing household data.
+
 ## Unit tests
 
 ```sh

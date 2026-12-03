@@ -236,6 +236,52 @@ describe('handoffText', () => {
 		frequency: 'daily' as const,
 	};
 
+	it('keeps the old rotation window until reset and then uses the new schedule', () => {
+		const schedule = {
+			...base,
+			today: '2026-12-02',
+			frequency: 'daily' as const,
+			frequencyHistory: [{ frequency: 'weekly' as const, until: '2026-12-07' }],
+		};
+		expect(handoffText(schedule)).toBe('Next handoff this week');
+		expect(handoffText({ ...schedule, dueToday: false, doneToday: true })).toBe(
+			'Next handoff Dec 7',
+		);
+		expect(handoffText({ ...schedule, today: '2026-12-07' })).toBe(
+			'Next handoff today',
+		);
+	});
+
+	it('skips non-occurring days when a completed daily rotation changes to weekends', () => {
+		expect(
+			handoffText({
+				...base,
+				today: '2026-12-02',
+				dueToday: false,
+				doneToday: true,
+				frequency: 'weekends',
+				frequencyHistory: [{ frequency: 'daily', until: '2026-12-03' }],
+			}),
+		).toBe('Next handoff Dec 5');
+	});
+
+	it.each(['2026-12-02', '2026-11-01'])(
+		'uses relative handoff text once schedule history ends on %s',
+		(until) => {
+			const schedule = {
+				...base,
+				dueToday: false,
+				frequencyHistory: [{ frequency: 'weekly' as const, until }],
+			};
+			expect(handoffText({ ...schedule, doneToday: true })).toBe(
+				'Next handoff tomorrow',
+			);
+			expect(handoffText({ ...schedule, frequency: 'weekends' })).toBe(
+				'Next handoff this weekend',
+			);
+		},
+	);
+
 	it('prefers a time, then a label, then the frequency', () => {
 		expect(handoffText({ ...base, dueTime: '20:00:00' })).toBe(
 			'Next handoff at 8:00 PM',

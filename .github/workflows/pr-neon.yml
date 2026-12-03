@@ -97,6 +97,11 @@ jobs:
           # Unpooled: DDL shouldn't go through PgBouncer.
           DATABASE_URL: ${{ steps.create_neon_branch.outputs.db_url }}
 
+      - name: Verify frequency history on Neon
+        run: pnpm --filter @chore/db exec node scripts/frequency-change-smoke.ts
+        env:
+          DATABASE_URL: ${{ steps.create_neon_branch.outputs.db_url }}
+
       # Neon Auth branches with the database, so each PR branch has its own
       # Auth URL. Only the REST API exposes it.
       - name: Look up Neon Auth URL

@@ -193,18 +193,13 @@ describe('ChoreSetupForm.svelte', () => {
 			stages: exampleDraft().stages.map((s, i) => ({ ...s, id: `s${i + 1}` })),
 			...over,
 		});
-		const edit = (
-			draft: ChoreDraft,
-			onsubmit = vi.fn(),
-			frequencyLocked = false,
-		) => {
+		const edit = (draft: ChoreDraft, onsubmit = vi.fn()) => {
 			render(Host, {
 				draft,
 				members: householdMembers,
 				onsubmit,
 				cancelHref: '#',
 				mode: 'edit',
-				frequencyLocked,
 			});
 			return onsubmit;
 		};
@@ -264,14 +259,15 @@ describe('ChoreSetupForm.svelte', () => {
 			expect(sent.stages.map((s) => s.id)).toEqual(['s2', 's1']);
 		});
 
-		it('disables frequency, with a hint, when the chore is done this period', async () => {
-			edit(saved(), vi.fn(), true);
+		it('lets parents change frequency and explains when it takes effect', async () => {
+			const onsubmit = edit(saved());
+			await page.getByRole('radio', { name: 'Weekly', exact: true }).click();
 			await expect
-				.element(page.getByRole('radio', { name: 'Weekly' }))
-				.toBeDisabled();
-			await expect
-				.element(page.getByTestId('frequency-locked'))
-				.toHaveTextContent('already done for this period');
+				.element(page.getByTestId('frequency-change-hint'))
+				.toHaveTextContent('after the current period ends');
+			await page.getByRole('button', { name: 'Save Changes' }).click();
+			await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledOnce());
+			expect(onsubmit.mock.calls[0][0]).toMatchObject({ frequency: 'weekly' });
 		});
 
 		it('loads and changes the due day of a weekly chore', async () => {
@@ -290,7 +286,9 @@ describe('ChoreSetupForm.svelte', () => {
 			await expect
 				.element(page.getByRole('radio', { name: 'Weekly' }))
 				.toBeEnabled();
-			expect(page.getByTestId('frequency-locked').elements()).toHaveLength(0);
+			await expect
+				.element(page.getByTestId('frequency-change-hint'))
+				.toBeVisible();
 		});
 
 		it('shows the server message when the chore is stale', async () => {

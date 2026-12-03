@@ -89,11 +89,10 @@
 />
 
 <Story
-	name="Editing, done this period"
+	name="Editing frequency"
 	{template}
 	args={{
 		mode: 'edit',
-		frequencyLocked: true,
 		draft: { ...exampleDraft(), kind: 'personal', title: 'Run Dishwasher', assigneeId: 'leo' },
 	}}
 />

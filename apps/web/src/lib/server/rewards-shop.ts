@@ -37,6 +37,7 @@ export async function openChoresFor(
 			title: chores.title,
 			type: chores.type,
 			frequency: chores.frequency,
+			frequencyHistory: chores.frequencyHistory,
 			weekdays: chores.weekdays,
 			intervalWeeks: chores.intervalWeeks,
 			anchorDate: chores.anchorDate,

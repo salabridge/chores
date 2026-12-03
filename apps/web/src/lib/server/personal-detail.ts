@@ -5,7 +5,7 @@ import {
 	choreStages,
 	householdMembers,
 } from '@chore/db';
-import { chorePeriodStart } from '@chore/db/recurrence';
+import { chorePeriodStart, scheduleAt } from '@chore/db/recurrence';
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { FavourStatus } from '../favour-approval.ts';
 import { effectiveAssignee, type PersonalDetail } from '../personal-detail.ts';
@@ -240,7 +240,12 @@ export async function loadPersonalDetail(
 		title: chore.title,
 		description: chore.description,
 		points: chore.points,
-		schedule: scheduleLabel(chore.frequency, chore.dueWeekday, chore),
+		schedule: (() => {
+			const active = state.periodStart
+				? scheduleAt(chore.frequency, state.periodStart, chore)
+				: chore;
+			return scheduleLabel(active.frequency, active.dueWeekday, active);
+		})(),
 		assigneeId: state.assigneeId,
 		assigneeName,
 		isAssignee,

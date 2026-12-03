@@ -8,7 +8,7 @@ import {
 	chores,
 	householdMembers,
 } from '@chore/db';
-import { chorePeriodStart } from '@chore/db/recurrence';
+import { chorePeriodStart, scheduleAt } from '@chore/db/recurrence';
 import { rotationTurns } from '@chore/db/rotation';
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { FavourStatus, PendingFavour } from '../favour-approval.ts';
@@ -263,7 +263,12 @@ export async function loadRotationDetail(
 		title: chore.title,
 		description: chore.description,
 		points: chore.points,
-		schedule: scheduleLabel(chore.frequency, chore.dueWeekday, chore),
+		schedule: (() => {
+			const active = periodStart
+				? scheduleAt(chore.frequency, periodStart, chore)
+				: chore;
+			return scheduleLabel(active.frequency, active.dueWeekday, active);
+		})(),
 		scope: rotation.scope,
 		scopeLabel: rotation.scopeLabel,
 		members,

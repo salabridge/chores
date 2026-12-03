@@ -8,7 +8,10 @@ import {
 	householdMembers,
 } from '@chore/db';
 import type { RecurrenceParams } from '@chore/db/recurrence';
-import { chorePeriodStart } from '@chore/db/recurrence';
+import {
+	chorePeriodStart,
+	frequencyHistoryForChange,
+} from '@chore/db/recurrence';
 import { nextEligibleMember } from '@chore/db/rotation';
 import { and, asc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
@@ -17,7 +20,6 @@ import {
 	createInputError,
 	dueWeekdayFor,
 	type EditableChore,
-	FREQUENCY_LOCKED_MESSAGE,
 	recurrenceFor,
 	STALE_CHORE_MESSAGE,
 	type UpdateChoreInput,
@@ -118,10 +120,8 @@ export async function createPersonalChore(
 	actor: { householdId: string; userId: string | null },
 	input: CreateChoreInput,
 ): Promise<{ id: string }> {
-	const problem = createInputError(
-		input,
-		await householdToday(actor.householdId),
-	);
+	const today = await householdToday(actor.householdId);
+	const problem = createInputError(input, today);
 	if (problem) throw new ChoreError(problem);
 	if (input.kind !== 'personal') {
 		throw new ChoreError(
@@ -322,6 +322,7 @@ export async function loadEditableChore(
 		description: chore.description,
 		type: chore.type,
 		frequency: chore.frequency,
+		frequencyHistory: chore.frequencyHistory,
 		weekdays: chore.weekdays,
 		intervalWeeks: chore.intervalWeeks,
 		anchorDate: chore.anchorDate,
@@ -344,41 +345,6 @@ async function currentPeriodStart(
 	params: RecurrenceParams = {},
 ): Promise<string | null> {
 	return chorePeriodStart(frequency, await householdToday(householdId), params);
-}
-
-/**
- * Whether the chore has an open completion in the current period. Changing
- * how often a chore repeats re-keys its periods, which would make a finished
- * chore look undone, so the edit page locks frequency while this is true.
- * (A proper fix is SB-65.)
- */
-export async function isDoneThisPeriod(
-	householdId: string,
-	choreId: string,
-	frequency: EditableChore['frequency'],
-	params: RecurrenceParams = {},
-): Promise<boolean> {
-	const periodStart = await currentPeriodStart(householdId, frequency, params);
-	if (!periodStart) return false;
-	const rows = await db
-		.select({ id: choreCompletions.id })
-		.from(choreCompletions)
-		.innerJoin(
-			choreInstances,
-			eq(choreInstances.id, choreCompletions.instanceId),
-		)
-		.where(
-			and(
-				eq(choreInstances.choreId, choreId),
-				eq(choreInstances.periodStart, periodStart),
-				isNull(choreCompletions.reopenedAt),
-				// A pending favour (SB-79) may still be approved; a declined one
-				// left the chore open.
-				ne(choreCompletions.approvalStatus, 'declined'),
-			),
-		)
-		.limit(1);
-	return rows.length > 0;
 }
 
 /**
@@ -408,10 +374,8 @@ export async function updateChoreFromInput(
 	actor: { householdId: string },
 	input: UpdateChoreInput,
 ): Promise<{ id: string }> {
-	const problem = createInputError(
-		input,
-		await householdToday(actor.householdId),
-	);
+	const today = await householdToday(actor.householdId);
+	const problem = createInputError(input, today);
 	if (problem) throw new ChoreError(problem);
 	const loadedAt = new Date(String(input.updatedAt));
 	if (Number.isNaN(loadedAt.getTime())) {
@@ -441,7 +405,7 @@ export async function updateChoreFromInput(
 		throw new ChoreError('The stages are out of date. Reload and try again.');
 	}
 
-	// Refuse the whole save, not just the frequency, when the chore is done.
+	// Keep the open period and its completion under the old schedule.
 	const frequencyChanged =
 		input.frequency !== current.frequency ||
 		(input.frequency === 'custom_weekdays' &&
@@ -449,18 +413,6 @@ export async function updateChoreFromInput(
 		(input.frequency === 'every_n_weeks' &&
 			(input.intervalWeeks !== current.intervalWeeks ||
 				input.anchorDate !== current.anchorDate));
-	if (
-		frequencyChanged &&
-		(await isDoneThisPeriod(
-			actor.householdId,
-			current.id,
-			current.frequency,
-			current,
-		))
-	) {
-		throw new ChoreError(FREQUENCY_LOCKED_MESSAGE, 409);
-	}
-
 	let assigneeId: string | null = null;
 	if (current.type === 'personal') {
 		const [assignee] = await db
@@ -495,6 +447,11 @@ export async function updateChoreFromInput(
 				description: input.note?.trim() || null,
 				points: input.points,
 				frequency: input.frequency,
+				...(frequencyChanged
+					? {
+							frequencyHistory: frequencyHistoryForChange(current, today),
+						}
+					: {}),
 				...recurrenceFor(input.frequency, input),
 				// Only weekly chores keep a due day; switching away clears it.
 				dueWeekday: dueWeekdayFor(input.frequency, input.dueWeekday),
@@ -507,11 +464,6 @@ export async function updateChoreFromInput(
 					eq(chores.householdId, actor.householdId),
 					// Postgres keeps microseconds and JS dates keep milliseconds.
 					sql`date_trunc('milliseconds', ${chores.updatedAt}) = ${loadedAt.toISOString()}::timestamptz`,
-					// Re-checked here so a completion landing after the check above
-					// can't slip a frequency change through.
-					frequencyChanged && periodStart
-						? sql`not exists (select 1 from chore_completions c join chore_instances i on i.id = c.instance_id where i.chore_id = ${choreId} and i.period_start = ${periodStart}::date and c.reopened_at is null and c.approval_status <> 'declined')`
-						: undefined,
 				),
 			)
 			.returning({ id: chores.id }),
@@ -617,13 +569,6 @@ export async function updateChoreFromInput(
 	);
 	// The guard matched nothing: someone saved between the check above and the batch.
 	if ((first as unknown[]).length === 0) {
-		if (frequencyChanged) {
-			// Either guard may have fired; the chore row tells them apart.
-			const now = await loadEditableChore(actor.householdId, choreId);
-			if (now && now.updatedAt.getTime() === loadedAt.getTime()) {
-				throw new ChoreError(FREQUENCY_LOCKED_MESSAGE, 409);
-			}
-		}
 		throw new ChoreError(STALE_CHORE_MESSAGE, 409);
 	}
 	return { id: choreId };

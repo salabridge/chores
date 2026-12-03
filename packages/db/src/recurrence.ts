@@ -12,10 +12,83 @@ import type { ChoreFrequency } from '../schema/chore-frequency.ts';
 
 /** Frequency-specific parameters. Weekdays is a bitmask: Monday = 1, Sunday = 64. */
 export interface RecurrenceParams {
+	/** Closed schedule eras, oldest first. Current columns follow the last era. */
+	frequencyHistory?: FrequencyEra[];
 	weekdays?: number | null;
 	intervalWeeks?: number | null;
 	anchorDate?: string | null;
 	dayOfMonth?: number | null;
+}
+
+/** A schedule retained until an exclusive household-local date. */
+export interface FrequencyEra {
+	until: string;
+	frequency: ChoreFrequency;
+	weekdays?: number | null;
+	intervalWeeks?: number | null;
+	anchorDate?: string | null;
+	dayOfMonth?: number | null;
+	dueWeekday?: number | null;
+}
+
+/** Resolve a date without reinterpreting periods before an edit. */
+export function scheduleAt(
+	frequency: ChoreFrequency,
+	date: string,
+	params: RecurrenceParams & { dueWeekday?: number | null },
+) {
+	const history = params.frequencyHistory ?? [];
+	const index = history.findIndex((era) => date < era.until);
+	const era = index < 0 ? { ...params, frequency } : history[index];
+	const from =
+		index === 0
+			? null
+			: history[index < 0 ? history.length - 1 : index - 1]?.until;
+	return { ...era, frequencyHistory: undefined, from };
+}
+
+/** First boundary after today under the schedule currently in effect. */
+export function nextPeriodBoundary(
+	frequency: ChoreFrequency,
+	today: string,
+	params: RecurrenceParams,
+): string {
+	const start = chorePeriodStart(frequency, today, params);
+	// A non-occurring date has no open period to preserve.
+	if (start) return addDays(periodEnd(frequency, start, params), 1);
+	const schedule = scheduleAt(frequency, today, params);
+	if (schedule.frequency === 'every_n_weeks') {
+		const anchor = schedule.anchorDate as string;
+		return addDays(anchor, 1 - isoWeekday(anchor));
+	}
+	for (let day = addDays(today, 1); ; day = addDays(day, 1)) {
+		if (chorePeriodStart(frequency, day, params)) return day;
+	}
+}
+
+/** Replace pending edits, retaining schedules that have already taken effect. */
+export function frequencyHistoryForChange(
+	current: RecurrenceParams & {
+		frequency: ChoreFrequency;
+		dueWeekday?: number | null;
+	},
+	today: string,
+): FrequencyEra[] {
+	const history = current.frequencyHistory ?? [];
+	const pending = history.findIndex((era) => era.until > today);
+	if (pending >= 0) return history.slice(0, pending + 1);
+	return [
+		...history,
+		{
+			until: nextPeriodBoundary(current.frequency, today, current),
+			frequency: current.frequency,
+			weekdays: current.weekdays,
+			intervalWeeks: current.intervalWeeks,
+			anchorDate: current.anchorDate,
+			dayOfMonth: current.dayOfMonth,
+			dueWeekday: current.dueWeekday,
+		},
+	];
 }
 
 export function recurrenceError(
@@ -117,8 +190,12 @@ export function chorePeriodStart(
 	date: string,
 	params: RecurrenceParams = {},
 ): string | null {
-	validateRecurrence(frequency, params);
-	return chorePeriodStartUnchecked(frequency, date, params);
+	const schedule = scheduleAt(frequency, date, params);
+	validateRecurrence(schedule.frequency, schedule);
+	const start = chorePeriodStartUnchecked(schedule.frequency, date, schedule);
+	return start && schedule.from && start < schedule.from
+		? schedule.from
+		: start;
 }
 
 function chorePeriodStartUnchecked(
@@ -176,8 +253,22 @@ export function previousPeriodStart(
 	periodStart: string,
 	params: RecurrenceParams = {},
 ): string {
-	validateRecurrence(frequency, params);
-	return previousPeriodStartUnchecked(frequency, periodStart, params);
+	if (!params.frequencyHistory?.length) {
+		validateRecurrence(frequency, params);
+		return previousPeriodStartUnchecked(frequency, periodStart, params);
+	}
+	for (let day = addDays(periodStart, -1); ; day = addDays(day, -1)) {
+		const start = chorePeriodStart(frequency, day, params);
+		if (start) return start;
+		const schedule = scheduleAt(frequency, day, params);
+		if (schedule.frequency === 'every_n_weeks' && !schedule.from) {
+			return previousPeriodStartUnchecked(
+				schedule.frequency,
+				periodStart,
+				schedule,
+			);
+		}
+	}
 }
 
 function previousPeriodStartUnchecked(
@@ -252,8 +343,21 @@ export function choreDueDate(
 	dueWeekday: number | null | undefined,
 	params: RecurrenceParams = {},
 ): string | null {
-	validateRecurrence(frequency, params);
-	return choreDueDateUnchecked(frequency, periodStart, dueWeekday, params);
+	const schedule = scheduleAt(frequency, periodStart, {
+		...params,
+		dueWeekday,
+	});
+	validateRecurrence(schedule.frequency, schedule);
+	const natural =
+		chorePeriodStartUnchecked(schedule.frequency, periodStart, schedule) ??
+		periodStart;
+	const due = choreDueDateUnchecked(
+		schedule.frequency,
+		natural,
+		schedule.dueWeekday,
+		schedule,
+	);
+	return due && due < periodStart ? periodStart : due;
 }
 
 function choreDueDateUnchecked(
@@ -327,8 +431,11 @@ export function periodEnd(
 	start: string,
 	params: RecurrenceParams = {},
 ): string {
-	validateRecurrence(frequency, params);
-	return periodEndUnchecked(frequency, start, params);
+	const schedule = scheduleAt(frequency, start, params);
+	validateRecurrence(schedule.frequency, schedule);
+	const natural =
+		chorePeriodStartUnchecked(schedule.frequency, start, schedule) ?? start;
+	return periodEndUnchecked(schedule.frequency, natural, schedule);
 }
 
 function periodEndUnchecked(
@@ -353,14 +460,16 @@ export function recurrenceFor(
 	params: RecurrenceParams,
 ) {
 	validateRecurrence(frequency, params);
+	for (const era of params.frequencyHistory ?? [])
+		validateRecurrence(era.frequency, era);
 	return {
 		chorePeriodStart: (date: string) =>
-			chorePeriodStartUnchecked(frequency, date, params),
+			chorePeriodStart(frequency, date, params),
 		previousPeriodStart: (start: string) =>
-			previousPeriodStartUnchecked(frequency, start, params),
+			previousPeriodStart(frequency, start, params),
 		choreDueDate: (start: string, dueWeekday: number | null | undefined) =>
-			choreDueDateUnchecked(frequency, start, dueWeekday, params),
-		periodEnd: (start: string) => periodEndUnchecked(frequency, start, params),
+			choreDueDate(frequency, start, dueWeekday, params),
+		periodEnd: (start: string) => periodEnd(frequency, start, params),
 	};
 }
 

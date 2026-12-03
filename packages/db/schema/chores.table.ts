@@ -4,6 +4,7 @@ import {
 	date,
 	index,
 	integer,
+	jsonb,
 	pgPolicy,
 	pgTable,
 	smallint,
@@ -13,6 +14,7 @@ import {
 	unique,
 	uuid,
 } from 'drizzle-orm/pg-core';
+import type { FrequencyEra } from '../src/recurrence.ts';
 import { user } from './auth-schema.ts';
 import { choreFrequency } from './chore-frequency.ts';
 import { choreInstances } from './chore-instances.table.ts';
@@ -76,6 +78,11 @@ export const chores = pgTable(
 		 * frequencies. See `choreDueDate()` in ../src/recurrence.ts.
 		 */
 		dueWeekday: smallint('due_weekday'),
+		/** Closed schedule eras; ordinary recurrence columns hold the latest request. */
+		frequencyHistory: jsonb('frequency_history')
+			.$type<FrequencyEra[]>()
+			.notNull()
+			.default([]),
 		/** Selected ISO weekdays as bits 0..6 (Monday..Sunday). */
 		weekdays: smallint('weekdays'),
 		intervalWeeks: smallint('interval_weeks'),
