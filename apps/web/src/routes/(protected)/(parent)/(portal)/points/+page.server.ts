@@ -18,23 +18,18 @@ export const load: PageServerLoad = async ({ url }) => {
 	} = await requireParentProfile();
 	const window = parsePointsWindow(url.searchParams.get('days'));
 	const requestedMember = url.searchParams.get('member')?.toLowerCase();
+	const memberId =
+		requestedMember && UUID.test(requestedMember) ? requestedMember : null;
 	const cursor = url.searchParams.get('before');
 	const before = cursor && UUID.test(cursor) ? cursor : null;
 	const now = new Date();
 	const since = pointsWindowStart(window, now);
 
-	const [totals, { timeZone }] = await Promise.all([
+	const [totals, { timeZone }, { entries, next }] = await Promise.all([
 		loadPointsTotals(householdId, since),
 		householdClock(householdId, now),
+		loadPointsActivity({ householdId, since, memberId, before }),
 	]);
-	const memberId =
-		totals.find((member) => member.id === requestedMember)?.id ?? null;
-	const { entries, next } = await loadPointsActivity({
-		householdId,
-		since,
-		memberId,
-		before,
-	});
 	return {
 		window,
 		memberId,

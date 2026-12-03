@@ -77,20 +77,40 @@ it.each(['owner', 'parent'] as const)(
 	},
 );
 
-it('ignores a member outside the active household roster and defaults to seven days', async () => {
-	expect(
-		await run('?member=00000000-0000-0000-0000-000000000001'),
-	).toMatchObject({
-		window: '7',
-		memberId: null,
-	});
-	expect(mocks.loadPointsActivity).toHaveBeenCalledWith(
-		expect.objectContaining({
-			householdId: parent.householdId,
-			since: expect.any(Date),
-			memberId: null,
-		}),
-	);
+it.each([
+	[
+		'00000000-0000-0000-0000-000000000001',
+		'00000000-0000-0000-0000-000000000001',
+	],
+	['invalid', null],
+])(
+	'filters valid member IDs independently of the roster (%s)',
+	async (member, memberId) => {
+		expect(await run(`?member=${member}`)).toMatchObject({
+			window: '7',
+			memberId,
+		});
+		expect(mocks.loadPointsActivity).toHaveBeenCalledWith(
+			expect.objectContaining({
+				householdId: parent.householdId,
+				since: expect.any(Date),
+				memberId,
+			}),
+		);
+	},
+);
+
+it('starts loading activity before totals finish', async () => {
+	const totals = Promise.withResolvers<MemberSummary[]>();
+	mocks.loadPointsTotals.mockReturnValue(totals.promise);
+	const page = run(`?member=${kid.id}`);
+
+	try {
+		await vi.waitFor(() => expect(mocks.loadPointsActivity).toHaveBeenCalled());
+	} finally {
+		totals.resolve([parent, kid]);
+		await page;
+	}
 });
 
 it.each([

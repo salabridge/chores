@@ -39,6 +39,9 @@
 				Member
 				<select name="member" value={data.memberId ?? ''} class="min-w-0 rounded-[10px] border border-border-subtle bg-surface-default px-12 py-8 text-[14px] text-text-primary focus-visible:outline-2 focus-visible:outline-border-orange sm:w-[180px]">
 					<option value="">All members</option>
+					{#if data.memberId && !data.totals.some((member) => member.id === data.memberId)}
+						<option value={data.memberId}>{data.days[0]?.entries[0]?.activity.member.displayName ?? 'Selected member'}</option>
+					{/if}
 					{#each data.totals as member (member.id)}
 						<option value={member.id}>{member.displayName}</option>
 					{/each}
