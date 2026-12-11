@@ -397,3 +397,64 @@ describe('extended recurrence and rotation periods', () => {
 		]);
 	});
 });
+
+describe('one person’s feed', () => {
+	const lines = (i: CalendarInput) =>
+		buildCalendar(i).replaceAll('\r\n ', '').split('\r\n');
+	const summaries = (i: CalendarInput) =>
+		lines(i).filter((l) => l.startsWith('SUMMARY:'));
+
+	const household = input({
+		chores: [
+			chore(),
+			chore({ id: 'chore-2', title: 'Feed cat', assignedMemberId: 'leo' }),
+			chore({ id: 'chore-3', title: 'Water plants', assignedMemberId: null }),
+		],
+	});
+
+	it('lists only the chores that person has, named for them', () => {
+		const out = lines({ ...household, memberId: 'leo' });
+		expect(out).toContain('X-WR-CALNAME:Leo — The Smiths chores');
+		const titles = new Set(summaries({ ...household, memberId: 'leo' }));
+		expect([...titles]).toEqual(['SUMMARY:Feed cat — Leo']);
+	});
+
+	it('gives the person’s feed its own UIDs', () => {
+		const uids = lines({ ...household, memberId: 'leo' }).filter((l) =>
+			l.startsWith('UID:'),
+		);
+		expect(uids[0]).toBe('UID:chore-2-2026-11-15-leo@chores.salabridge');
+	});
+
+	it('follows a rotation’s projected turns', () => {
+		const rotating = input({
+			chores: [chore({ type: 'rotation', assignedMemberId: null })],
+			rotations: [
+				{
+					choreId: 'chore-1',
+					currentMemberId: 'mia',
+					members: [
+						{ memberId: 'mia', position: 0, eligible: true },
+						{ memberId: 'leo', position: 1, eligible: true },
+					],
+				},
+			],
+		});
+		const starts = (memberId: string) =>
+			lines({ ...rotating, memberId })
+				.filter((l) => l.startsWith('DTSTART'))
+				.slice(0, 2);
+		expect(starts('mia')).toEqual([
+			'DTSTART;VALUE=DATE:20261122',
+			'DTSTART;VALUE=DATE:20261124',
+		]);
+		expect(starts('leo')).toEqual([
+			'DTSTART;VALUE=DATE:20261123',
+			'DTSTART;VALUE=DATE:20261125',
+		]);
+	});
+
+	it('is an empty calendar for someone with no chores', () => {
+		expect(summaries({ ...household, memberId: 'sam' })).toEqual([]);
+	});
+});

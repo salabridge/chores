@@ -884,6 +884,13 @@ again later. `createCalendarToken()` / `isCalendarToken()` are in
 `src/calendar-token.ts`. The feed route runs on the owner connection, so RLS
 doesn't apply to it; regenerating replaces `token`, which stops the old link.
 
+Each member also gets their own link (SB-105), `/calendar/<member id>/<member
+token>.ics`, with only the chores they have. The member token isn't stored:
+`memberCalendarToken()` signs the member id with the household token (HMAC), so
+it can't be turned back into the household link, and regenerating the
+household token stops every member's link too. Removed members' links stop
+working.
+
 **Two connection strings** (see `.env.example`):
 
 - `DATABASE_URL` uses `neondb_owner`, which has `BYPASSRLS`. Use it only for

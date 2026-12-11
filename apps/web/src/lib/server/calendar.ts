@@ -7,7 +7,12 @@ import {
 	householdMembers,
 	households,
 } from '@chore/db';
-import { createCalendarToken, isCalendarToken } from '@chore/db/calendar-token';
+import {
+	createCalendarToken,
+	isCalendarToken,
+	isMemberCalendarToken,
+	memberCalendarToken,
+} from '@chore/db/calendar-token';
 import { addDays, earliestPeriodStart, localDate } from '@chore/db/recurrence';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import {
@@ -17,6 +22,7 @@ import {
 	type CalendarChore,
 } from '../calendar.ts';
 import { db } from './drizzle.ts';
+import { listHouseholdMembers } from './members.ts';
 
 // The household calendar feed (SB-101). As with the other web-side modules, the
 // web app talks to Postgres as the table owner, so RLS doesn't apply: the
@@ -26,6 +32,31 @@ import { db } from './drizzle.ts';
 
 /** Where the feed lives, relative to the site. The token is the whole credential. */
 export const calendarPath = (token: string) => `/calendar/${token}.ics`;
+
+/** One member's feed, relative to the site (SB-105). */
+export const memberCalendarPath = (memberId: string, householdToken: string) =>
+	`/calendar/${memberId}/${memberCalendarToken(householdToken, memberId)}.ics`;
+
+/** A person's own calendar link, for Account. */
+export interface MemberCalendarLink {
+	id: string;
+	name: string;
+	url: string;
+}
+
+/** A calendar link for each current member of the household, in Members order. */
+export async function memberCalendarLinks(
+	householdId: string,
+	householdToken: string,
+	site: URL,
+): Promise<MemberCalendarLink[]> {
+	const members = await listHouseholdMembers(householdId);
+	return members.map((m) => ({
+		id: m.id,
+		name: m.displayName,
+		url: new URL(memberCalendarPath(m.id, householdToken), site).href,
+	}));
+}
 
 /**
  * The household's token, made on first use. One statement, so two parents
@@ -97,7 +128,53 @@ export async function loadCalendarFeed(
 		)
 		.where(eq(householdCalendarTokens.token, token));
 	if (!owner) return null;
+	return householdFeed(owner, now, null);
+}
 
+/** What a `household_members.id` looks like, so malformed paths skip the database. */
+const MEMBER_ID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One member's feed (SB-105): their chores only. Null unless `memberId` is a
+ * current member and `token` is their token under the household's live one.
+ */
+export async function loadMemberCalendarFeed(
+	memberId: string,
+	token: string,
+	now: Date = new Date(),
+): Promise<string | null> {
+	if (!MEMBER_ID.test(memberId) || !isCalendarToken(token)) return null;
+	const [owner] = await db
+		.select({
+			householdId: householdMembers.householdId,
+			name: households.name,
+			timeZone: households.timezone,
+			householdToken: householdCalendarTokens.token,
+		})
+		.from(householdMembers)
+		.innerJoin(households, eq(households.id, householdMembers.householdId))
+		.innerJoin(
+			householdCalendarTokens,
+			eq(householdCalendarTokens.householdId, householdMembers.householdId),
+		)
+		.where(
+			and(
+				eq(householdMembers.id, memberId),
+				isNull(householdMembers.removedAt),
+			),
+		);
+	if (!owner || !isMemberCalendarToken(owner.householdToken, memberId, token))
+		return null;
+	return householdFeed(owner, now, memberId);
+}
+
+/** The household's feed, or one member's when `memberId` is set. */
+async function householdFeed(
+	owner: { householdId: string; name: string; timeZone: string },
+	now: Date,
+	memberId: string | null,
+): Promise<string> {
 	const today = localDate(owner.timeZone, now);
 	const { householdId } = owner;
 
@@ -195,5 +272,6 @@ export async function loadCalendarFeed(
 		})),
 		instances,
 		memberNames: new Map(members.map((m) => [m.id, m.name])),
+		memberId,
 	});
 }
