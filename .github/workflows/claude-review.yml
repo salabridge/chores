@@ -111,6 +111,9 @@ jobs:
           anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           anthropic_workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          # The action refuses bot actors unless listed here. Linear's coding
+          # agent opens and pushes PRs as linear-code[bot].
+          allowed_bots: linear-code
           # No progress/tracking comment: findings live only in inline comments.
           track_progress: false
           prompt: |
