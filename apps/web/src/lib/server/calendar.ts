@@ -13,13 +13,14 @@ import {
 	isMemberCalendarToken,
 	memberCalendarToken,
 } from '@chore/db/calendar-token';
-import { addDays, earliestPeriodStart, localDate } from '@chore/db/recurrence';
+import { earliestPeriodStart, localDate } from '@chore/db/recurrence';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import {
 	buildCalendar,
-	CALENDAR_LOOKBACK_DAYS,
-	CALENDAR_WINDOW_DAYS,
 	type CalendarChore,
+	type CalendarInput,
+	feedRange,
+	type OccurrenceRange,
 } from '../calendar.ts';
 import { db } from './drizzle.ts';
 import { listHouseholdMembers } from './members.ts';
@@ -176,8 +177,32 @@ async function householdFeed(
 	memberId: string | null,
 ): Promise<string> {
 	const today = localDate(owner.timeZone, now);
-	const { householdId } = owner;
+	const data = await loadCalendarData(owner.householdId, feedRange(today));
+	return buildCalendar({
+		householdName: owner.name,
+		timeZone: owner.timeZone,
+		today,
+		now,
+		...data,
+		memberId,
+	});
+}
 
+/** The rows `choreOccurrences` needs to list a household's chores. */
+export type CalendarData = Pick<
+	CalendarInput,
+	'chores' | 'rotations' | 'instances' | 'memberNames'
+>;
+
+/**
+ * The household's unarchived chores, rotations and member names, plus the
+ * turns fixed for periods overlapping `range`. Shared by the feed and the
+ * parent Chores page's week view (SB-106), so the two never disagree.
+ */
+export async function loadCalendarData(
+	householdId: string,
+	range: OccurrenceRange,
+): Promise<CalendarData> {
 	const [choreRows, members, rotationRows, loopRows] = await Promise.all([
 		db
 			.select({
@@ -231,7 +256,7 @@ async function householdFeed(
 		type: c.type as CalendarChore['type'],
 	}));
 	const choreIds = feedChores.map((c) => c.id);
-	// Include only the occurrence windows overlapping the feed.
+	// Include only the periods overlapping the range.
 	const instances = choreIds.length
 		? await db
 				.select({
@@ -246,24 +271,14 @@ async function householdFeed(
 						inArray(choreInstances.choreId, choreIds),
 						gte(
 							choreInstances.periodStart,
-							earliestPeriodStart(
-								choreRows,
-								addDays(today, -CALENDAR_LOOKBACK_DAYS),
-							),
+							earliestPeriodStart(choreRows, range.from),
 						),
-						lte(
-							choreInstances.periodStart,
-							addDays(today, CALENDAR_WINDOW_DAYS),
-						),
+						lte(choreInstances.periodStart, range.to),
 					),
 				)
 		: [];
 
-	return buildCalendar({
-		householdName: owner.name,
-		timeZone: owner.timeZone,
-		today,
-		now,
+	return {
 		chores: feedChores,
 		rotations: rotationRows.map((r) => ({
 			choreId: r.choreId,
@@ -272,6 +287,5 @@ async function householdFeed(
 		})),
 		instances,
 		memberNames: new Map(members.map((m) => [m.id, m.name])),
-		memberId,
-	});
+	};
 }

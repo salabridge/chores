@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import {
 		archivedChores,
 		type ChoreListItem,
@@ -28,6 +29,7 @@
 		onarchive,
 		onrestore,
 		ondelete,
+		viewControl,
 	}: {
 		chores: ChoreListItem[];
 		members: ChoreListMember[];
@@ -43,6 +45,8 @@
 		onarchive?: (choreId: string) => void;
 		onrestore?: (choreId: string) => void;
 		ondelete?: (choreId: string) => void;
+		/** Rendered first in the toolbar: the List / Week control (SB-106). */
+		viewControl?: Snippet;
 	} = $props();
 
 	const groupingOptions = [
@@ -78,14 +82,17 @@
 
 <div class="flex flex-col gap-24">
 	<div class="flex flex-wrap items-center justify-between gap-16">
-		<div class="flex flex-wrap items-center gap-12">
-			<span class="text-[13px] font-semibold text-text-secondary">Group by</span>
-			<ChoiceChips
-				label="Group by"
-				options={groupingOptions}
-				bind:value={() => grouping, (v) => (grouping = parseGrouping(v))}
-				disabled={showArchived}
-			/>
+		<div class="flex flex-wrap items-center gap-x-24 gap-y-12">
+			{@render viewControl?.()}
+			<div class="flex flex-wrap items-center gap-12">
+				<span class="text-[13px] font-semibold text-text-secondary">Group by</span>
+				<ChoiceChips
+					label="Group by"
+					options={groupingOptions}
+					bind:value={() => grouping, (v) => (grouping = parseGrouping(v))}
+					disabled={showArchived}
+				/>
+			</div>
 		</div>
 		<div class="flex items-center gap-8 text-[13px] font-semibold text-text-secondary">
 			<Toggle bind:checked={showArchived} aria-label="Show archived chores" />

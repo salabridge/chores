@@ -51,10 +51,16 @@ export interface ChoreListItem extends RecurrenceParams {
 export const stageLabel = (count: number) =>
 	count === 0 ? 'No stages' : count === 1 ? '1 stage' : `${count} stages`;
 
-const isParent = (m: ChoreListMember) => m.role !== 'kid';
+type SortableMember = Pick<ChoreListMember, 'id' | 'name' | 'role'>;
 
-const byName = (a: ChoreListMember, b: ChoreListMember) =>
+const isParent = (m: SortableMember) => m.role !== 'kid';
+
+const byName = (a: SortableMember, b: SortableMember) =>
 	a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+
+/** The order members are listed in: kids first, then parents, each by name. */
+export const compareMembers = (a: SortableMember, b: SortableMember) =>
+	Number(isParent(a)) - Number(isParent(b)) || byName(a, b);
 
 /** The members who actually take turns, in turn order. */
 export const loopTakers = (chore: ChoreListItem): string[] =>
@@ -101,7 +107,7 @@ export function groupByIndividual(
 ): IndividualGroup[] {
 	const active = chores.filter((c) => !c.archived);
 	const groups = [...members]
-		.sort((a, b) => Number(isParent(a)) - Number(isParent(b)) || byName(a, b))
+		.sort(compareMembers)
 		.map((member): IndividualGroup => {
 			const entries: IndividualEntry[] = [];
 			for (const chore of active) {
