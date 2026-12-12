@@ -2,6 +2,7 @@ import { requireUser } from '#lib/server/auth.js';
 import {
 	calendarPath,
 	getOrCreateCalendarToken,
+	memberCalendarLinks,
 } from '#lib/server/calendar.js';
 import { requireParentProfile } from '#lib/server/guards.js';
 import { getEffectiveLandingRoute } from '#lib/server/landing.js';
@@ -18,5 +19,6 @@ export const load: PageServerLoad = async ({ url }) => {
 	return {
 		landingRoute,
 		calendarUrl: new URL(calendarPath(token), url).href,
+		calendarMembers: await memberCalendarLinks(member.householdId, token, url),
 	};
 };

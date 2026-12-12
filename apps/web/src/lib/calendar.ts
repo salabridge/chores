@@ -62,6 +62,11 @@ export interface CalendarInput {
 	instances: CalendarInstance[];
 	/** Display names by `household_members.id`. */
 	memberNames: ReadonlyMap<string, string>;
+	/**
+	 * For one person's feed (SB-105): only the chores they have, in a calendar
+	 * named for them. Unset for the whole household's.
+	 */
+	memberId?: string | null;
 }
 
 /** One chore in one period, before it's turned into a calendar entry. */
@@ -297,7 +302,9 @@ function eventLines(
 
 	const lines = [
 		'BEGIN:VEVENT',
-		`UID:${o.chore.id}-${o.periodStart}@chores.salabridge`,
+		// A person's feed has its own UIDs, so a client subscribed to it and the
+		// household feed keeps the two copies apart.
+		`UID:${o.chore.id}-${o.periodStart}${input.memberId ? `-${input.memberId}` : ''}@chores.salabridge`,
 		`DTSTAMP:${stamp}`,
 		`SUMMARY:${escapeText(summary)}`,
 		`DESCRIPTION:${escapeText(notes.join('\n'))}`,
@@ -321,19 +328,29 @@ function eventLines(
 /** The feed as an iCalendar document (CRLF line endings, folded lines). */
 export function buildCalendar(input: CalendarInput): string {
 	const stamp = utcStamp(input.now);
+	const { memberId } = input;
+	// Narrow after every turn is worked out: a rotation's projection runs
+	// through the periods other people have too.
+	const occurrences = choreOccurrences(input).filter(
+		(o) => !memberId || o.assigneeId === memberId,
+	);
+	const memberName = memberId ? input.memberNames.get(memberId) : undefined;
+	const calendarName = memberName
+		? `${memberName} — ${input.householdName} chores`
+		: `${input.householdName} chores`;
 	const lines = [
 		'BEGIN:VCALENDAR',
 		'VERSION:2.0',
 		'PRODID:-//Salabridge//Chores//EN',
 		'CALSCALE:GREGORIAN',
 		'METHOD:PUBLISH',
-		`X-WR-CALNAME:${escapeText(`${input.householdName} chores`)}`,
+		`X-WR-CALNAME:${escapeText(calendarName)}`,
 		`X-WR-TIMEZONE:${input.timeZone}`,
 		// Hints for clients that honour them; Google ignores them and polls on
 		// its own schedule (often every few hours).
 		'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
 		'X-PUBLISHED-TTL:PT1H',
-		...choreOccurrences(input).flatMap((o) => eventLines(o, input, stamp)),
+		...occurrences.flatMap((o) => eventLines(o, input, stamp)),
 		'END:VCALENDAR',
 	];
 	return `${lines.map(foldLine).join('\r\n')}\r\n`;

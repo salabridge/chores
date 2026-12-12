@@ -65,7 +65,7 @@
 
 		<LandingRouteForm landingRoute={data.landingRoute} />
 
-		<CalendarLinkCard url={data.calendarUrl} />
+		<CalendarLinkCard url={data.calendarUrl} members={data.calendarMembers} />
 
 		<form {...signOut}>
 			<button

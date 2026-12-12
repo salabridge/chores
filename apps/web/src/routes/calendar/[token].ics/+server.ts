@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { loadCalendarFeed } from '#lib/server/calendar.js';
+import { calendarResponse } from '#lib/server/calendar-response.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -9,37 +9,5 @@ import type { RequestHandler } from './$types';
  * for anything that isn't a live token, without saying why. A parent can make a
  * new token from Account, which stops the old link.
  */
-export const GET: RequestHandler = async ({ params, request }) => {
-	const feed = await loadCalendarFeed(params.token);
-	if (!feed) {
-		return new Response('Not found', {
-			status: 404,
-			headers: { 'cache-control': 'no-store' },
-		});
-	}
-	// `DTSTAMP` changes on every fetch, so leave it out: the tag only moves when
-	// an entry does, and a client that polls hourly gets a 304 with no body.
-	const etag = `"${createHash('sha256')
-		.update(feed.replace(/^DTSTAMP:.*$/gm, ''))
-		.digest('base64url')
-		.slice(0, 22)}"`;
-	const cacheHeaders = {
-		etag,
-		// Clients poll on their own schedule; this just keeps a burst of
-		// fetches (adding the link in several apps) off the database.
-		'cache-control': 'private, max-age=300',
-	};
-	if (request.headers.get('if-none-match') === etag) {
-		return new Response(null, { status: 304, headers: cacheHeaders });
-	}
-	return new Response(feed, {
-		headers: {
-			...cacheHeaders,
-			'content-type': 'text/calendar; charset=utf-8',
-			'content-disposition': 'inline; filename="chores.ics"',
-			// The link is a secret: keep it out of Referer headers.
-			'referrer-policy': 'no-referrer',
-			'x-robots-tag': 'noindex',
-		},
-	});
-};
+export const GET: RequestHandler = async ({ params, request }) =>
+	calendarResponse(await loadCalendarFeed(params.token), request);
