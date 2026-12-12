@@ -6,13 +6,22 @@ import {
 	dateRangeLabel,
 	dayHeading,
 	familyRows,
+	familyStatusText,
+	initialDay,
 	isIsoDate,
-	parseChoresView,
-	parseWeekLayout,
+	myStatusText,
+	myWeekChores,
+	parseTodayView,
 	parseWeekParam,
+	parseWeekScope,
+	rowCounts,
+	type WeekChore,
+	weekChoreStatus,
 	weekDates,
 	weekHref,
+	weekProgress,
 	weekRangeLabel,
+	weekTitle,
 } from './chores-week.ts';
 
 // 2026-11-25 is a Wednesday; its week runs Monday 11-23 to Sunday 11-29.
@@ -90,13 +99,13 @@ const dishes = chore({
 	assignedMemberId: null,
 });
 
-describe('view and layout cookies', () => {
-	it('defaults to the list and By day', () => {
-		expect(parseChoresView(undefined)).toBe('list');
-		expect(parseChoresView('nonsense')).toBe('list');
-		expect(parseChoresView('week')).toBe('week');
-		expect(parseWeekLayout(undefined)).toBe('day');
-		expect(parseWeekLayout('family')).toBe('family');
+describe('view and scope parameters', () => {
+	it('defaults to Today and My chores', () => {
+		expect(parseTodayView(null)).toBe('today');
+		expect(parseTodayView('nonsense')).toBe('today');
+		expect(parseTodayView('week')).toBe('week');
+		expect(parseWeekScope(null)).toBe('mine');
+		expect(parseWeekScope('family')).toBe('family');
 	});
 });
 
@@ -116,8 +125,22 @@ describe('week parameter', () => {
 		expect(isIsoDate('2026-2-28')).toBe(false);
 	});
 
-	it('builds week links', () => {
-		expect(weekHref('2026-12-14')).toBe('/chores?view=week&week=2026-12-14');
+	it('builds week links, leaving out the current week and My chores', () => {
+		expect(weekHref('2026-12-14')).toBe('/today?view=week&week=2026-12-14');
+		expect(weekHref('2026-12-14', 'family')).toBe(
+			'/today?view=week&week=2026-12-14&scope=family',
+		);
+		expect(weekHref(null)).toBe('/today?view=week');
+		expect(weekHref(null, 'family', '#today')).toBe(
+			'#today?view=week&scope=family',
+		);
+	});
+
+	it('opens the day list on today, or on Monday in another week', () => {
+		expect(initialDay({ weekStart: THIS_WEEK, today: TODAY })).toBe(TODAY);
+		expect(initialDay({ weekStart: '2026-11-30', today: TODAY })).toBe(
+			'2026-11-30',
+		);
 	});
 });
 
@@ -134,8 +157,18 @@ describe('labels', () => {
 	it('words a day heading', () => {
 		expect(dayHeading('2026-12-14')).toEqual({
 			short: 'Mon',
+			weekday: 'Monday',
 			day: 14,
+			medium: 'Monday, Dec 14',
 			long: 'Monday, December 14',
+		});
+	});
+
+	it('titles the calendar with the range and ISO week number', () => {
+		expect(weekTitle('2026-10-05')).toEqual({ range: 'Oct 5–11', number: 41 });
+		expect(weekTitle('2026-11-30')).toEqual({
+			range: 'Nov 30–Dec 6',
+			number: 49,
 		});
 	});
 });
@@ -153,7 +186,30 @@ describe('buildChoresWeek', () => {
 			forecast: false,
 			done: false,
 			anyDay: false,
+			shared: false,
+			stages: { done: 0, total: 0 },
 		});
+	});
+
+	it('marks rotations as shared and counts each period’s stages', () => {
+		const week = buildChoresWeek(
+			input({
+				chores: [chore(), dishes],
+				rotations: [rotation],
+				stageTotals: { bed: 3 },
+				stageProgress: { 'bed|2026-11-25': 2 },
+			}),
+		);
+		const bed = week.chores.filter((c) => c.choreId === 'bed');
+		expect(bed.find((c) => c.date === TODAY)?.stages).toEqual({
+			done: 2,
+			total: 3,
+		});
+		expect(bed.find((c) => c.date === '2026-11-26')?.stages).toEqual({
+			done: 0,
+			total: 3,
+		});
+		expect(week.chores.find((c) => c.choreId === 'dishes')?.shared).toBe(true);
 	});
 
 	it('marks completed periods done, with who did it', () => {
@@ -332,5 +388,156 @@ describe('familyRows', () => {
 		expect(unassigned?.days.map((d) => d.length)).toEqual([
 			1, 1, 0, 0, 0, 0, 0,
 		]);
+	});
+});
+
+describe('scope and progress', () => {
+	const card = (overrides: Partial<WeekChore>): WeekChore => ({
+		key: 'x|2026-11-25',
+		choreId: 'x',
+		title: 'X',
+		periodStart: TODAY,
+		date: TODAY,
+		endDate: TODAY,
+		anyDay: false,
+		dueTime: null,
+		dueLabel: null,
+		points: 10,
+		shared: false,
+		stages: { done: 0, total: 0 },
+		assigneeId: 'mia',
+		forecast: false,
+		done: false,
+		doneById: null,
+		...overrides,
+	});
+
+	it('gives My chores the viewer’s chores and any they did for someone else', () => {
+		const week = buildChoresWeek(
+			input({ chores: [chore(), dishes], rotations: [rotation] }),
+		);
+		const favour = {
+			...week.chores[0],
+			done: true,
+			doneById: 'leo',
+			key: 'favour',
+		};
+		const mine = myWeekChores(
+			{ ...week, chores: [...week.chores, favour] },
+			'leo',
+		);
+		expect(
+			mine.every((c) => c.assigneeId === 'leo' || c.doneById === 'leo'),
+		).toBe(true);
+		expect(mine).toContain(favour);
+		expect(mine.some((c) => c.choreId === 'bed' && !c.done)).toBe(false);
+	});
+
+	it('counts done out of all, and only the earner’s points', () => {
+		const chores = [
+			card({ done: true, doneById: 'mia', points: 5 }),
+			card({ done: true, doneById: 'leo', points: 20 }),
+			card({}),
+		];
+		expect(weekProgress(chores)).toEqual({ done: 2, total: 3, points: 25 });
+		expect(weekProgress(chores, 'mia')).toEqual({
+			done: 2,
+			total: 3,
+			points: 5,
+		});
+		expect(weekProgress([])).toEqual({ done: 0, total: 0, points: 0 });
+	});
+
+	it('counts a family row', () => {
+		const rows = familyRows(buildChoresWeek(input()));
+		expect(rowCounts(rows[1])).toEqual({ done: 0, total: 7 });
+	});
+
+	it('works out where a chore stands for the viewer', () => {
+		expect(weekChoreStatus(card({ done: true }), 'mia', TODAY)).toBe('done');
+		expect(
+			weekChoreStatus(
+				card({ date: '2026-11-24', endDate: '2026-11-24' }),
+				'mia',
+				TODAY,
+			),
+		).toBe('missed');
+		expect(
+			weekChoreStatus(
+				card({ date: '2026-11-26', endDate: '2026-11-26' }),
+				'mia',
+				TODAY,
+			),
+		).toBe('upcoming');
+		expect(
+			weekChoreStatus(card({ stages: { done: 1, total: 3 } }), 'mia', TODAY),
+		).toBe('in-progress');
+		expect(weekChoreStatus(card({ shared: true }), 'mia', TODAY)).toBe(
+			'my-turn',
+		);
+		expect(weekChoreStatus(card({ shared: true }), 'leo', TODAY)).toBe('todo');
+		// An Any day chore whose week has started is open, not upcoming.
+		expect(
+			weekChoreStatus(
+				card({ anyDay: true, date: THIS_WEEK, endDate: '2026-11-29' }),
+				'mia',
+				TODAY,
+			),
+		).toBe('todo');
+	});
+
+	it('words the status for My chores', () => {
+		expect(myStatusText(card({ done: true }), 'mia', TODAY)).toBe('Completed');
+		expect(
+			myStatusText(card({ stages: { done: 1, total: 3 } }), 'mia', TODAY),
+		).toBe('In Progress');
+		expect(myStatusText(card({ shared: true }), 'mia', TODAY)).toBe('My Turn');
+		expect(myStatusText(card({}), 'mia', TODAY)).toBe('Todo');
+		const later = { date: '2026-11-27', endDate: '2026-11-27' };
+		expect(myStatusText(card(later), 'mia', TODAY)).toBe('Upcoming');
+		expect(
+			myStatusText(
+				card({ ...later, shared: true, forecast: true }),
+				'mia',
+				TODAY,
+			),
+		).toBe('Likely your turn');
+		expect(
+			myStatusText(
+				card({ date: '2026-11-23', endDate: '2026-11-23' }),
+				'mia',
+				TODAY,
+			),
+		).toBe('Missed');
+	});
+
+	it('words the status for Whole family', () => {
+		expect(
+			familyStatusText(card({ done: true, shared: true }), 'leo', TODAY),
+		).toBe('Done · Shared');
+		expect(
+			familyStatusText(card({ stages: { done: 0, total: 3 } }), 'leo', TODAY),
+		).toBe('Todo');
+		expect(
+			familyStatusText(card({ stages: { done: 1, total: 3 } }), 'leo', TODAY),
+		).toBe('Stage 2 of 3');
+		expect(familyStatusText(card({ dueTime: '20:00:00' }), 'leo', TODAY)).toBe(
+			'Due 8:00 PM',
+		);
+		expect(
+			familyStatusText(
+				card({ dueLabel: 'after dinner', shared: true }),
+				'leo',
+				TODAY,
+			),
+		).toBe('After dinner · Shared');
+		expect(familyStatusText(card({ shared: true }), 'mia', TODAY)).toBe(
+			'My Turn · Shared',
+		);
+		const later = { date: '2026-11-27', endDate: '2026-11-27' };
+		expect(familyStatusText(card(later), 'leo', TODAY)).toBe('Scheduled');
+		expect(
+			familyStatusText(card({ ...later, forecast: true }), 'leo', TODAY),
+		).toBe('Likely');
 	});
 });

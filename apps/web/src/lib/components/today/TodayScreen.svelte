@@ -5,6 +5,7 @@
 	import MemberAvatar from '#lib/components/ui/MemberAvatar.svelte';
 	import PointsPill from '#lib/components/ui/PointsPill.svelte';
 	import PriorityCallout from '#lib/components/ui/PriorityCallout.svelte';
+	import SegmentedLinks from '#lib/components/ui/SegmentedLinks.svelte';
 	import StreakBanner from '#lib/components/ui/StreakBanner.svelte';
 	import SummaryTile from '#lib/components/ui/SummaryTile.svelte';
 	import WeeklyProgressCard from '#lib/components/ui/WeeklyProgressCard.svelte';
@@ -25,9 +26,23 @@
 		/** Favours waiting for the viewer's OK and the ones they did (SB-80). */
 		favours?: MemberFavours | null;
 		favourActions?: FavourActions;
+		/** Where the Today / Week switch's links go (SB-106). */
+		todayHref?: string;
+		weekHref?: string;
 	}
 
-	let { data, favours = null, favourActions }: Props = $props();
+	let {
+		data,
+		favours = null,
+		favourActions,
+		todayHref = '/today',
+		weekHref = '/today?view=week',
+	}: Props = $props();
+
+	const viewOptions = $derived([
+		{ href: todayHref, label: 'Today', current: true },
+		{ href: weekHref, label: 'Week' },
+	]);
 
 	// Chores the member can still act on today, for the streak banner's note.
 	const stillToDo = $derived(
@@ -128,12 +143,21 @@
 	{/if}
 
 	<div class="flex flex-col gap-12 lg:flex-row lg:items-center lg:justify-between lg:gap-24">
-		<h1 class="font-display text-[30px] font-semibold text-text-primary lg:text-[40px]">
-			Today
-		</h1>
-		<StreakBanner title={streakTitle(data.streak)} class="rounded-[8px] lg:w-[394px]">
-			{#if note}{note}{/if}
-		</StreakBanner>
+		<div class="flex items-center justify-between gap-12">
+			<h1 class="font-display text-[30px] font-semibold text-text-primary lg:text-[40px]">
+				Today
+			</h1>
+			<!-- The Chore week (SB-106). From lg it sits after the streak banner. -->
+			<SegmentedLinks label="View" options={viewOptions} class="shrink-0 lg:hidden" />
+		</div>
+		<div class="flex items-center gap-12">
+			<StreakBanner title={streakTitle(data.streak)} class="min-w-0 flex-1 rounded-[8px] lg:w-[394px] lg:flex-none">
+				{#if note}{note}{/if}
+			</StreakBanner>
+			<div class="hidden shrink-0 lg:block">
+				<SegmentedLinks label="View" options={viewOptions} />
+			</div>
+		</div>
 	</div>
 
 	<div class="grid grid-cols-2 gap-x-12 gap-y-20 lg:grid-cols-[356fr_356fr_560fr] lg:gap-20">

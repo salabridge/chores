@@ -1,22 +1,20 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { VisualTestGrid, visualTestParameters } from '#lib/visual-test/index.js';
-	import * as thisFile from './WeekFamily.stories.svelte';
-	import WeekFamily from './WeekFamily.svelte';
-	import { assignedWeek, fullWeek } from './weekFixtures.ts';
+	import * as thisFile from './ChoreTypeTag.stories.svelte';
+	import ChoreTypeTag from './ChoreTypeTag.svelte';
 
 	const { Story } = defineMeta({
-		title: 'Chores/WeekFamily',
-		component: WeekFamily,
+		title: 'Week/ChoreTypeTag',
+		component: ChoreTypeTag,
 		tags: ['autodocs'],
-		parameters: { layout: 'padded' },
-		args: { week: fullWeek, basePath: '#chores' },
+		args: { shared: false },
 	});
 </script>
 
-<Story name="With Unassigned and Any day" />
+<Story name="Personal" />
 
-<Story name="Everyone assigned" args={{ week: assignedWeek }} />
+<Story name="Shared" args={{ shared: true }} />
 
 <Story
 	name="Visual test"
