@@ -27,6 +27,17 @@ describe('TodayScreen.svelte', () => {
 		await expect.element(page.getByText('5-Day Active Streak!')).toBeVisible();
 	});
 
+	it('links to the Chore week from the Today / Week switch', async () => {
+		render(TodayScreen, { data: todayData });
+		const view = page.getByRole('navigation', { name: 'View' }).first();
+		await expect
+			.element(view.getByRole('link', { name: 'Today' }))
+			.toHaveAttribute('aria-current', 'page');
+		await expect
+			.element(view.getByRole('link', { name: 'Week' }))
+			.toHaveAttribute('href', '/today?view=week');
+	});
+
 	it('shows the summary tiles', async () => {
 		render(TodayScreen, { data: todayData });
 		await expect.element(page.getByText('2 chores')).toBeVisible();
@@ -59,7 +70,9 @@ describe('TodayScreen.svelte', () => {
 		const hrefs = page
 			.getByRole('link')
 			.elements()
-			.map((l) => l.getAttribute('href'));
+			.map((l) => l.getAttribute('href'))
+			// Leave out the Today / Week switch.
+			.filter((href) => href?.startsWith('/chores/'));
 		expect(hrefs).toEqual([
 			// The priority callout, then the cards.
 			'/chores/toilet',

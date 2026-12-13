@@ -2,27 +2,28 @@ import { addDays, isoWeekday } from '@chore/db/recurrence';
 import { type CalendarInput, choreOccurrences } from './calendar.ts';
 import { compareMembers } from './chores-list.ts';
 import { formatTime } from './overview.ts';
+import { isoWeek, weekLabel } from './streak.ts';
 
-// The parent Chores page's week view (SB-106): one Monday-to-Sunday week of
-// chore occurrences, worked out with the calendar feed's rules (SB-101) so
-// the two never disagree. Pure and client-safe: `./server/chores-week.ts`
-// loads the rows, and the components group and label what this returns.
+// The Chore week (SB-106): the Today tab's Week view, one Monday-to-Sunday
+// week of chore occurrences worked out with the calendar feed's rules
+// (SB-101) so the two never disagree. Pure and client-safe:
+// `./server/chores-week.ts` loads the rows, and the components group and
+// label what this returns.
 
-export type ChoresView = 'list' | 'week';
+/** The Today tab's two views: the day's chores, or the Chore week. */
+export type TodayView = 'today' | 'week';
 
-/** Cookie that remembers List or Week on this device. */
-export const VIEW_COOKIE = 'chores-view';
+export const parseTodayView = (value: unknown): TodayView =>
+	value === 'week' ? 'week' : 'today';
 
-export const parseChoresView = (value: unknown): ChoresView =>
-	value === 'week' ? 'week' : 'list';
+/** Whose chores the week shows: the viewer's, or the whole household's. */
+export type WeekScope = 'mine' | 'family';
 
-export type WeekLayout = 'day' | 'family';
+export const parseWeekScope = (value: unknown): WeekScope =>
+	value === 'family' ? 'family' : 'mine';
 
-/** Cookie that remembers the week's layout on this device. */
-export const LAYOUT_COOKIE = 'chores-week-layout';
-
-export const parseWeekLayout = (value: unknown): WeekLayout =>
-	value === 'family' ? 'family' : 'day';
+/** Where the Today tab lives. */
+export const TODAY_PATH = '/today';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -52,9 +53,26 @@ export const parseWeekParam = (
 export const weekDates = (monday: string): string[] =>
 	Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 
-/** Where the week view for `monday` lives. */
-export const weekHref = (monday: string, basePath = '/chores') =>
-	`${basePath}?view=week&week=${monday}`;
+/**
+ * Where the Chore week lives: `/today?view=week&week=2026-12-14&scope=family`.
+ * Without `monday` it's the current week; My chores leaves `scope` out.
+ */
+export function weekHref(
+	monday: string | null,
+	scope: WeekScope = 'mine',
+	basePath = TODAY_PATH,
+): string {
+	const params = new URLSearchParams({ view: 'week' });
+	if (monday) params.set('week', monday);
+	if (scope === 'family') params.set('scope', 'family');
+	return `${basePath}?${params}`;
+}
+
+/** The calendar header's "Oct 5–11" and "Week 41". */
+export const weekTitle = (monday: string) => ({
+	range: weekLabel(monday),
+	number: isoWeek(monday),
+});
 
 const MONTHS = [
 	'Jan',
@@ -127,13 +145,19 @@ export function dateRangeLabel(
 export const weekRangeLabel = (monday: string) =>
 	dateRangeLabel(monday, addDays(monday, 6));
 
-/** A day column's heading: "Mon" and 14, plus "Monday, December 14" for screen readers. */
+/**
+ * A day's heading: "Mon" and 14 for the picker, "Monday" for a column,
+ * "Friday, Oct 9" for the day list, and "Monday, December 14" for screen
+ * readers.
+ */
 export function dayHeading(date: string) {
 	const { month, day } = dateParts(date);
 	const weekday = isoWeekday(date) - 1;
 	return {
 		short: DAYS_SHORT[weekday],
+		weekday: DAYS_LONG[weekday],
 		day,
+		medium: `${DAYS_LONG[weekday]}, ${MONTHS[month - 1]} ${day}`,
 		long: `${DAYS_LONG[weekday]}, ${MONTHS_LONG[month - 1]} ${day}`,
 	};
 }
@@ -164,6 +188,10 @@ export interface WeekChore {
 	dueTime: string | null;
 	dueLabel: string | null;
 	points: number;
+	/** A household rotation ("Shared"), not a personal chore. */
+	shared: boolean;
+	/** The chore's stages, and how many are done for this period. */
+	stages: { done: number; total: number };
 	/** Whose it is, or null when nobody's turn is known (a past rotation period). */
 	assigneeId: string | null;
 	/** `assigneeId` is a projected rotation turn, not a fixed one. */
@@ -204,6 +232,10 @@ export interface ChoresWeekInput
 	weekStart: string;
 	/** Each chore's total points, by chore id. */
 	points: Readonly<Record<string, number>>;
+	/** How many stages each chore has, by chore id; none when missing. */
+	stageTotals?: Readonly<Record<string, number>>;
+	/** Stages done per period, keyed `choreId|periodStart`. */
+	stageProgress?: Readonly<Record<string, number>>;
 	completions: WeekCompletion[];
 	members: WeekMember[];
 }
@@ -254,6 +286,11 @@ export function buildChoresWeek(input: ChoresWeekInput): ChoresWeek {
 				dueTime: o.chore.dueTime,
 				dueLabel: o.chore.dueLabel,
 				points: input.points[o.chore.id] ?? 0,
+				shared: o.chore.type === 'rotation',
+				stages: {
+					done: input.stageProgress?.[key] ?? 0,
+					total: input.stageTotals?.[o.chore.id] ?? 0,
+				},
 				assigneeId: o.assigneeId,
 				forecast: o.projected && o.assigneeId !== null && !completion,
 				done: completion !== undefined,
@@ -318,3 +355,157 @@ export function familyRows(week: ChoresWeek): FamilyRow[] {
 /** "8:00 PM" when it has a due time, else its due label, else null. */
 export const weekChoreDue = (chore: Pick<WeekChore, 'dueTime' | 'dueLabel'>) =>
 	chore.dueTime ? formatTime(chore.dueTime) : chore.dueLabel;
+
+/** How many chores a row has that week, and how many are done. */
+export function rowCounts(row: FamilyRow): { done: number; total: number } {
+	const all = [...row.anyDay, ...row.days.flat()];
+	return { done: all.filter((c) => c.done).length, total: all.length };
+}
+
+/** The viewer's chores: theirs to do, plus any they did for someone else. */
+export const myWeekChores = (week: ChoresWeek, viewerId: string) =>
+	week.chores.filter(
+		(c) => c.assigneeId === viewerId || c.doneById === viewerId,
+	);
+
+/** Just the viewer's chores, as a week of its own. */
+export const scopedWeek = (
+	week: ChoresWeek,
+	scope: WeekScope,
+	viewerId: string,
+): ChoresWeek =>
+	scope === 'family' ? week : { ...week, chores: myWeekChores(week, viewerId) };
+
+/**
+ * The progress card: chores done out of all of them, and the points earned.
+ * With `earnerId`, only the points that person earned count.
+ */
+export function weekProgress(
+	chores: readonly WeekChore[],
+	earnerId?: string,
+): { done: number; total: number; points: number } {
+	const done = chores.filter((c) => c.done);
+	return {
+		done: done.length,
+		total: chores.length,
+		points: done
+			.filter((c) => earnerId === undefined || c.doneById === earnerId)
+			.reduce((sum, c) => sum + c.points, 0),
+	};
+}
+
+/**
+ * Where a chore stands, seen by `viewerId` on `today`. Done wins; then a
+ * past period nobody finished is missed and a later one is upcoming. In the
+ * current period a started multi-stage chore is in progress, a rotation that
+ * is the viewer's turn is theirs, and anything else is to do.
+ */
+export type WeekChoreStatus =
+	| 'done'
+	| 'in-progress'
+	| 'my-turn'
+	| 'todo'
+	| 'upcoming'
+	| 'missed';
+
+export function weekChoreStatus(
+	chore: WeekChore,
+	viewerId: string | null,
+	today: string,
+): WeekChoreStatus {
+	if (chore.done) return 'done';
+	if (chore.endDate < today) return 'missed';
+	if (chore.date > today) return 'upcoming';
+	if (chore.stages.total > 0 && chore.stages.done > 0) return 'in-progress';
+	if (chore.shared && viewerId !== null && chore.assigneeId === viewerId) {
+		return 'my-turn';
+	}
+	return 'todo';
+}
+
+const capitalise = (text: string) =>
+	text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "Stage 2 of 3": the stage a started chore is on. */
+export const stageText = (stages: WeekChore['stages']) =>
+	`Stage ${Math.min(stages.done + 1, stages.total)} of ${stages.total}`;
+
+/**
+ * A card's status line in My chores: "Completed", "In Progress", "My Turn",
+ * "Todo", "Upcoming" (or "Likely your turn" for a forecast) and "Missed".
+ */
+export function myStatusText(
+	chore: WeekChore,
+	viewerId: string,
+	today: string,
+): string {
+	const status = weekChoreStatus(chore, viewerId, today);
+	if (status === 'done') return 'Completed';
+	if (status === 'in-progress') return 'In Progress';
+	if (status === 'my-turn') return 'My Turn';
+	if (status === 'missed') return 'Missed';
+	if (status === 'upcoming')
+		return chore.forecast ? 'Likely your turn' : 'Upcoming';
+	return 'Todo';
+}
+
+/**
+ * A chore's status in Whole family: "Done", "Stage 2 of 3", "My Turn",
+ * "Due 8:00 PM" or its due label, "Scheduled" (or "Likely" for a forecast
+ * turn) and "Missed", plus "· Shared" for a rotation.
+ */
+export function familyStatusText(
+	chore: WeekChore,
+	viewerId: string | null,
+	today: string,
+): string {
+	const status = weekChoreStatus(chore, viewerId, today);
+	const text =
+		status === 'done'
+			? 'Done'
+			: status === 'in-progress'
+				? stageText(chore.stages)
+				: status === 'my-turn'
+					? 'My Turn'
+					: status === 'missed'
+						? 'Missed'
+						: status === 'upcoming'
+							? chore.forecast
+								? 'Likely'
+								: 'Scheduled'
+							: chore.dueTime
+								? `Due ${formatTime(chore.dueTime)}`
+								: chore.dueLabel
+									? capitalise(chore.dueLabel)
+									: 'Todo';
+	return chore.shared ? `${text} · Shared` : text;
+}
+
+/** The text colour for each status. */
+export const STATUS_TEXT_CLASS: Record<WeekChoreStatus, string> = {
+	done: 'text-text-green',
+	'in-progress': 'text-text-amber',
+	'my-turn': 'text-text-blue',
+	todo: 'text-text-primary',
+	upcoming: 'text-text-secondary',
+	missed: 'text-text-red',
+};
+
+/**
+ * The colour of a family status: as `STATUS_TEXT_CLASS`, except an open chore
+ * shows its due time in orange and a shared one is blue.
+ */
+export function familyStatusClass(
+	chore: WeekChore,
+	viewerId: string | null,
+	today: string,
+): string {
+	const status = weekChoreStatus(chore, viewerId, today);
+	if (status !== 'todo') return STATUS_TEXT_CLASS[status];
+	if (chore.shared) return 'text-text-blue';
+	return chore.dueTime ? 'text-text-orange' : 'text-text-primary';
+}
+
+/** The day the mobile day list opens on: today in the current week, else Monday. */
+export const initialDay = (week: Pick<ChoresWeek, 'weekStart' | 'today'>) =>
+	weekDates(week.weekStart).includes(week.today) ? week.today : week.weekStart;

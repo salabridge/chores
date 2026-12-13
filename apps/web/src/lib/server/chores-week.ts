@@ -1,6 +1,8 @@
 import {
 	choreCompletions,
 	choreInstances,
+	choreStageProgress,
+	choreStages,
 	chores,
 	householdMembers,
 } from '@chore/db';
@@ -17,10 +19,11 @@ import { choreTotalPoints } from './chore-points.ts';
 import { db } from './drizzle.ts';
 import { householdClock } from './household-today.ts';
 
-// The read behind the parent Chores page's week view (SB-106). As with the
-// other web-side modules, the web app talks to Postgres as the table owner, so
-// RLS doesn't apply: every query is scoped by the caller's household, and the
-// page load must be parent-only.
+// The read behind the Chore week (SB-106), the Today tab's Week view. As with
+// the other web-side modules, the web app talks to Postgres as the table
+// owner, so RLS doesn't apply: every query is scoped by the household, which
+// must be the one of the caller's own profile. Any member may see the whole
+// household's week, as the Whole family scope does.
 
 /**
  * One week of the household's chores. `weekParam` is the page's `week` query
@@ -38,7 +41,7 @@ export async function loadChoresWeek(
 	// A future week's forecast walks forward from today's turn.
 	const from = today < weekStart ? today : weekStart;
 
-	const [data, pointRows, members] = await Promise.all([
+	const [data, pointRows, members, stageRows] = await Promise.all([
 		loadCalendarData(householdId, { from, to: weekEnd }),
 		db
 			.select({ id: chores.id, points: choreTotalPoints })
@@ -61,13 +64,40 @@ export async function loadChoresWeek(
 					isNull(householdMembers.removedAt),
 				),
 			),
+		db
+			.select({ choreId: choreStages.choreId })
+			.from(choreStages)
+			.where(eq(choreStages.householdId, householdId)),
 	]);
 
 	const choreIds = data.chores.map((c) => c.id);
+	const weekPeriods = and(
+		eq(choreInstances.householdId, householdId),
+		inArray(choreInstances.choreId, choreIds),
+		gte(
+			choreInstances.periodStart,
+			earliestPeriodStart(data.chores, weekStart),
+		),
+		lte(choreInstances.periodStart, weekEnd),
+	);
+	// Stages ticked off per period, for "In Progress" and "Stage 2 of 3".
+	const progressRead = choreIds.length
+		? db
+				.select({
+					choreId: choreInstances.choreId,
+					periodStart: choreInstances.periodStart,
+				})
+				.from(choreStageProgress)
+				.innerJoin(
+					choreInstances,
+					eq(choreInstances.id, choreStageProgress.instanceId),
+				)
+				.where(weekPeriods)
+		: Promise.resolve([]);
 	// Only approved, open completions count as done (a pending favour or a
 	// reopened completion doesn't).
-	const completions = choreIds.length
-		? await db
+	const completionRead = choreIds.length
+		? db
 				.select({
 					choreId: choreInstances.choreId,
 					periodStart: choreInstances.periodStart,
@@ -92,13 +122,25 @@ export async function loadChoresWeek(
 						lte(choreInstances.periodStart, weekEnd),
 					),
 				)
-		: [];
+		: Promise.resolve([]);
+	const [completions, progress] = await Promise.all([
+		completionRead,
+		progressRead,
+	]);
+
+	const count = (keys: string[]) => {
+		const counts: Record<string, number> = {};
+		for (const key of keys) counts[key] = (counts[key] ?? 0) + 1;
+		return counts;
+	};
 
 	return buildChoresWeek({
 		...data,
 		today,
 		weekStart,
 		points: Object.fromEntries(pointRows.map((r) => [r.id, r.points])),
+		stageTotals: count(stageRows.map((s) => s.choreId)),
+		stageProgress: count(progress.map((p) => `${p.choreId}|${p.periodStart}`)),
 		completions: completions.map((c) => ({
 			choreId: c.choreId,
 			periodStart: c.periodStart,

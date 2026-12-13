@@ -75,3 +75,33 @@ export const avatarHexStyle = (hex: string): string => {
 		`color: color-mix(in srgb, ${h} 55%, var(--color-text-primary))`,
 	].join('; ');
 };
+
+/** Text-only colour per preset, e.g. a member's name on the family week. */
+export const AVATAR_TEXT_CLASSES: Record<AvatarPreset, string> = {
+	orange: 'text-text-orange',
+	blue: 'text-text-blue',
+	green: 'text-text-green',
+	amber: 'text-text-amber',
+	red: 'text-text-red',
+	purple: 'text-text-purple',
+	pink: 'text-text-pink',
+	teal: 'text-text-teal',
+	slate: 'text-text-slate',
+};
+
+/**
+ * A member's colour as text: a token class for a preset, or an inline style
+ * mixing a custom hex into the primary text colour (as `avatarHexStyle`).
+ */
+export function avatarTextColor(value: unknown): {
+	class: string;
+	style: string | undefined;
+} {
+	const color = resolveAvatarColor(value);
+	return color.kind === 'hex'
+		? {
+				class: '',
+				style: `color: color-mix(in srgb, ${color.hex} 55%, var(--color-text-primary))`,
+			}
+		: { class: AVATAR_TEXT_CLASSES[color.preset], style: undefined };
+}
