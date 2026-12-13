@@ -41,13 +41,29 @@ export function isIsoDate(value: unknown): value is string {
 export const weekMonday = (date: string) => addDays(date, 1 - isoWeekday(date));
 
 /**
- * The week the `week` query parameter asks for, as its Monday. Any date
- * works; a missing or invalid one means the current week.
+ * How far ahead the week can go. A future week's forecast walks every period
+ * from today, so an unbounded `week` (say 9999-12-27) would build millions of
+ * occurrences in one request.
  */
-export const parseWeekParam = (
+export const MAX_WEEKS_AHEAD = 52;
+
+/** The last Monday the week can show, `MAX_WEEKS_AHEAD` weeks from today's. */
+export const latestWeekStart = (today: string): string =>
+	addDays(weekMonday(today), 7 * MAX_WEEKS_AHEAD);
+
+/**
+ * The week the `week` query parameter asks for, as its Monday. Any date
+ * works; a missing or invalid one means the current week, and one past
+ * `latestWeekStart` means that last week.
+ */
+export function parseWeekParam(
 	value: string | null | undefined,
 	today: string,
-): string => weekMonday(isIsoDate(value) ? value : today);
+): string {
+	const monday = weekMonday(isIsoDate(value) ? value : today);
+	const latest = latestWeekStart(today);
+	return monday > latest ? latest : monday;
+}
 
 /** The seven dates of the week starting `monday`. */
 export const weekDates = (monday: string): string[] =>

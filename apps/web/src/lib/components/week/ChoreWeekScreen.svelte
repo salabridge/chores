@@ -4,6 +4,7 @@
 		type ChoresWeek,
 		choresOn,
 		initialDay,
+		latestWeekStart,
 		scopedWeek,
 		TODAY_PATH,
 		type WeekScope,
@@ -205,13 +206,15 @@
 							data-sveltekit-noscroll
 							class="size-[38px]!">{@render chevron('left')}</SecondaryButton
 						>
-						<SecondaryButton
-							variant="icon"
-							href={weekHref(addDays(shown.weekStart, 7), scope, basePath)}
-							aria-label="Next week"
-							data-sveltekit-noscroll
-							class="size-[38px]!">{@render chevron('right')}</SecondaryButton
-						>
+						{#if shown.weekStart < latestWeekStart(shown.today)}
+							<SecondaryButton
+								variant="icon"
+								href={weekHref(addDays(shown.weekStart, 7), scope, basePath)}
+								aria-label="Next week"
+								data-sveltekit-noscroll
+								class="size-[38px]!">{@render chevron('right')}</SecondaryButton
+							>
+						{/if}
 					</nav>
 				</div>
 			</div>

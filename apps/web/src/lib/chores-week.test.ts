@@ -9,6 +9,7 @@ import {
 	familyStatusText,
 	initialDay,
 	isIsoDate,
+	latestWeekStart,
 	myStatusText,
 	myWeekChores,
 	parseTodayView,
@@ -123,6 +124,16 @@ describe('week parameter', () => {
 		expect(parseWeekParam('next week', TODAY)).toBe(THIS_WEEK);
 		expect(isIsoDate('2026-02-28')).toBe(true);
 		expect(isIsoDate('2026-2-28')).toBe(false);
+	});
+
+	it('caps how far ahead the week can go', () => {
+		const latest = latestWeekStart(TODAY);
+		expect(latest).toBe('2027-11-22');
+		expect(parseWeekParam(latest, TODAY)).toBe(latest);
+		expect(parseWeekParam('2027-11-29', TODAY)).toBe(latest);
+		expect(parseWeekParam('9999-12-27', TODAY)).toBe(latest);
+		// Past weeks only span one week, so they aren't capped.
+		expect(parseWeekParam('2001-01-03', TODAY)).toBe('2001-01-01');
 	});
 
 	it('builds week links, leaving out the current week and My chores', () => {
