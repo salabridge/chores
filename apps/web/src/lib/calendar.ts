@@ -79,7 +79,24 @@ export interface ChoreOccurrence {
 	/** Days it spans (a weekly chore with no due day covers its whole week). */
 	days: number;
 	assigneeId: string | null;
+	/**
+	 * The assignee is a forecast: a rotation period that hasn't had its turn
+	 * fixed yet, so skips and completions can still move it.
+	 */
+	projected: boolean;
 }
+
+/** The local dates to list occurrences for, both inclusive. */
+export interface OccurrenceRange {
+	from: string;
+	to: string;
+}
+
+/** The feed's window around `today`. */
+export const feedRange = (today: string): OccurrenceRange => ({
+	from: addDays(today, -CALENDAR_LOOKBACK_DAYS),
+	to: addDays(today, CALENDAR_WINDOW_DAYS),
+});
 
 const key = (choreId: string, periodStart: string) =>
 	`${choreId}|${periodStart}`;
@@ -114,7 +131,9 @@ function periodsBetween(
 }
 
 /**
- * The chores that fall in the feed's window, with whoever has each one.
+ * The chores that fall in `range` (by default the feed's window, from
+ * `CALENDAR_LOOKBACK_DAYS` back to `CALENDAR_WINDOW_DAYS` ahead), with
+ * whoever has each one.
  *
  * - A personal chore goes to the person it was fixed to for that period, else
  *   the chore's own assignee.
@@ -125,9 +144,11 @@ function periodsBetween(
  * - Past periods nobody touched have no turn to name, so a rotation chore's
  *   shows without a person.
  */
-export function choreOccurrences(input: CalendarInput): ChoreOccurrence[] {
-	const from = addDays(input.today, -CALENDAR_LOOKBACK_DAYS);
-	const to = addDays(input.today, CALENDAR_WINDOW_DAYS);
+export function choreOccurrences(
+	input: Pick<CalendarInput, 'today' | 'chores' | 'rotations' | 'instances'>,
+	range: OccurrenceRange = feedRange(input.today),
+): ChoreOccurrence[] {
+	const { from, to } = range;
 	const fixed = new Map(
 		input.instances.map((i) => [key(i.choreId, i.periodStart), i]),
 	);
@@ -156,6 +177,7 @@ export function choreOccurrences(input: CalendarInput): ChoreOccurrence[] {
 		for (const period of periods) {
 			const instance = fixed.get(key(chore.id, period.periodStart));
 			let assigneeId: string | null;
+			let isProjection = false;
 			if (instance) {
 				assigneeId = instance.assignedMemberId;
 			} else if (chore.type === 'personal') {
@@ -167,6 +189,7 @@ export function choreOccurrences(input: CalendarInput): ChoreOccurrence[] {
 				periodEnd(chore.frequency, period.periodStart, chore) >= input.today
 			) {
 				assigneeId = projected;
+				isProjection = true;
 				projected =
 					(rotation && projected
 						? nextEligibleMember(rotation.members, projected)?.member.memberId
@@ -175,7 +198,7 @@ export function choreOccurrences(input: CalendarInput): ChoreOccurrence[] {
 			} else {
 				assigneeId = null;
 			}
-			out.push({ chore, assigneeId, ...period });
+			out.push({ chore, assigneeId, projected: isProjection, ...period });
 		}
 	}
 	return out.sort(
