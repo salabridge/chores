@@ -41,13 +41,29 @@ export function isIsoDate(value: unknown): value is string {
 export const weekMonday = (date: string) => addDays(date, 1 - isoWeekday(date));
 
 /**
- * The week the `week` query parameter asks for, as its Monday. Any date
- * works; a missing or invalid one means the current week.
+ * How far ahead the week can go. A future week's forecast walks every period
+ * from today, so an unbounded `week` (say 9999-12-27) would build millions of
+ * occurrences in one request.
  */
-export const parseWeekParam = (
+export const MAX_WEEKS_AHEAD = 52;
+
+/** The last Monday the week can show, `MAX_WEEKS_AHEAD` weeks from today's. */
+export const latestWeekStart = (today: string): string =>
+	addDays(weekMonday(today), 7 * MAX_WEEKS_AHEAD);
+
+/**
+ * The week the `week` query parameter asks for, as its Monday. Any date
+ * works; a missing or invalid one means the current week, and one past
+ * `latestWeekStart` means that last week.
+ */
+export function parseWeekParam(
 	value: string | null | undefined,
 	today: string,
-): string => weekMonday(isIsoDate(value) ? value : today);
+): string {
+	const monday = weekMonday(isIsoDate(value) ? value : today);
+	const latest = latestWeekStart(today);
+	return monday > latest ? latest : monday;
+}
 
 /** The seven dates of the week starting `monday`. */
 export const weekDates = (monday: string): string[] =>
@@ -190,6 +206,8 @@ export interface WeekChore {
 	points: number;
 	/** A household rotation ("Shared"), not a personal chore. */
 	shared: boolean;
+	/** A rotation's eligible members, who all see it under My chores. */
+	loopMemberIds: string[];
 	/** The chore's stages, and how many are done for this period. */
 	stages: { done: number; total: number };
 	/** Whose it is, or null when nobody's turn is known (a past rotation period). */
@@ -270,6 +288,13 @@ export function buildChoresWeek(input: ChoresWeekInput): ChoresWeek {
 		input.completions.map((c) => [periodKey(c.choreId, c.periodStart), c]),
 	);
 
+	const loops = new Map(
+		input.rotations.map((r) => [
+			r.choreId,
+			r.members.filter((m) => m.eligible).map((m) => m.memberId),
+		]),
+	);
+
 	const chores = choreOccurrences(input, { from, to: weekEnd })
 		.filter((o) => o.date <= weekEnd && addDays(o.date, o.days) > weekStart)
 		.map((o): WeekChore => {
@@ -287,6 +312,8 @@ export function buildChoresWeek(input: ChoresWeekInput): ChoresWeek {
 				dueLabel: o.chore.dueLabel,
 				points: input.points[o.chore.id] ?? 0,
 				shared: o.chore.type === 'rotation',
+				loopMemberIds:
+					o.chore.type === 'rotation' ? (loops.get(o.chore.id) ?? []) : [],
 				stages: {
 					done: input.stageProgress?.[key] ?? 0,
 					total: input.stageTotals?.[o.chore.id] ?? 0,
@@ -324,6 +351,9 @@ export interface FamilyRow {
 	days: WeekChore[][];
 }
 
+/** Whose row a chore goes in: its assignee, else whoever did it. */
+const rowOwner = (c: WeekChore) => c.assigneeId ?? c.doneById;
+
 /**
  * One row per current member (even with nothing that week), then Unassigned
  * when it has chores: nobody's turn, or a member who has since been removed.
@@ -342,11 +372,11 @@ export function familyRows(week: ChoresWeek): FamilyRow[] {
 			days: dates.map((d) => mine.filter((c) => !c.anyDay && c.date === d)),
 		};
 	};
-	const rows = week.members.map((m) => row(m, (c) => c.assigneeId === m.id));
-	const unassigned = row(
-		null,
-		(c) => c.assigneeId === null || !current.has(c.assigneeId),
-	);
+	const rows = week.members.map((m) => row(m, (c) => rowOwner(c) === m.id));
+	const unassigned = row(null, (c) => {
+		const owner = rowOwner(c);
+		return owner === null || !current.has(owner);
+	});
 	const hasChores =
 		unassigned.anyDay.length > 0 || unassigned.days.some((d) => d.length > 0);
 	return hasChores ? [...rows, unassigned] : rows;
@@ -362,11 +392,34 @@ export function rowCounts(row: FamilyRow): { done: number; total: number } {
 	return { done: all.filter((c) => c.done).length, total: all.length };
 }
 
-/** The viewer's chores: theirs to do, plus any they did for someone else. */
+/**
+ * The viewer's chores: theirs to do, any they did for someone else, and every
+ * turn of the rotations they're in, whoever's it is (as on Today).
+ */
 export const myWeekChores = (week: ChoresWeek, viewerId: string) =>
 	week.chores.filter(
-		(c) => c.assigneeId === viewerId || c.doneById === viewerId,
+		(c) =>
+			c.assigneeId === viewerId ||
+			c.doneById === viewerId ||
+			c.loopMemberIds.includes(viewerId),
 	);
+
+/**
+ * "Mia’s turn" (or "Likely Mia’s turn" for a forecast) on an open rotation
+ * that's someone else's, else null. My chores shows those too.
+ */
+export function otherTurnText(
+	chore: WeekChore,
+	viewerId: string,
+	names: Readonly<Record<string, string>>,
+): string | null {
+	const { assigneeId } = chore;
+	if (chore.done || !chore.shared || !assigneeId || assigneeId === viewerId) {
+		return null;
+	}
+	const turn = `${names[assigneeId] ?? 'Someone'}’s turn`;
+	return chore.forecast ? `Likely ${turn}` : turn;
+}
 
 /** Just the viewer's chores, as a week of its own. */
 export const scopedWeek = (
@@ -426,13 +479,14 @@ export function weekChoreStatus(
 const capitalise = (text: string) =>
 	text.charAt(0).toUpperCase() + text.slice(1);
 
-/** "Stage 2 of 3": the stage a started chore is on. */
+/** "Stage 2 of 3": the stage a chore is on. */
 export const stageText = (stages: WeekChore['stages']) =>
 	`Stage ${Math.min(stages.done + 1, stages.total)} of ${stages.total}`;
 
 /**
  * A card's status line in My chores: "Completed", "In Progress", "My Turn",
- * "Todo", "Upcoming" (or "Likely your turn" for a forecast) and "Missed".
+ * "Todo", "Upcoming" (or "Likely your turn" for the viewer's forecast turn)
+ * and "Missed".
  */
 export function myStatusText(
 	chore: WeekChore,
@@ -445,14 +499,17 @@ export function myStatusText(
 	if (status === 'my-turn') return 'My Turn';
 	if (status === 'missed') return 'Missed';
 	if (status === 'upcoming')
-		return chore.forecast ? 'Likely your turn' : 'Upcoming';
+		return chore.forecast && chore.assigneeId === viewerId
+			? 'Likely your turn'
+			: 'Upcoming';
 	return 'Todo';
 }
 
 /**
- * A chore's status in Whole family: "Done", "Stage 2 of 3", "My Turn",
- * "Due 8:00 PM" or its due label, "Scheduled" (or "Likely" for a forecast
- * turn) and "Missed", plus "· Shared" for a rotation.
+ * A chore's status in Whole family: "Done", "Stage 2 of 3" ("Stage 1 of 3"
+ * before anyone starts), "My Turn", "Due 8:00 PM" or its due label,
+ * "Scheduled" (or "Likely" for a forecast turn) and "Missed", plus
+ * "· Shared" for a rotation.
  */
 export function familyStatusText(
 	chore: WeekChore,
@@ -473,11 +530,13 @@ export function familyStatusText(
 							? chore.forecast
 								? 'Likely'
 								: 'Scheduled'
-							: chore.dueTime
-								? `Due ${formatTime(chore.dueTime)}`
-								: chore.dueLabel
-									? capitalise(chore.dueLabel)
-									: 'Todo';
+							: chore.stages.total > 0
+								? stageText(chore.stages)
+								: chore.dueTime
+									? `Due ${formatTime(chore.dueTime)}`
+									: chore.dueLabel
+										? capitalise(chore.dueLabel)
+										: 'Todo';
 	return chore.shared ? `${text} · Shared` : text;
 }
 
@@ -493,7 +552,7 @@ export const STATUS_TEXT_CLASS: Record<WeekChoreStatus, string> = {
 
 /**
  * The colour of a family status: as `STATUS_TEXT_CLASS`, except an open chore
- * shows its due time in orange and a shared one is blue.
+ * shows its stage in amber, its due time in orange, and a shared one is blue.
  */
 export function familyStatusClass(
 	chore: WeekChore,
@@ -502,6 +561,7 @@ export function familyStatusClass(
 ): string {
 	const status = weekChoreStatus(chore, viewerId, today);
 	if (status !== 'todo') return STATUS_TEXT_CLASS[status];
+	if (chore.stages.total > 0) return 'text-text-amber';
 	if (chore.shared) return 'text-text-blue';
 	return chore.dueTime ? 'text-text-orange' : 'text-text-primary';
 }

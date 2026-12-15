@@ -2,6 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { VisualTestGrid, visualTestParameters } from '#lib/visual-test/index.js';
 	import {
+		dishwasherMia,
 		dogFri,
 		mockWeek,
 		recyclingFri,
@@ -43,6 +44,12 @@
 </Story>
 
 <Story name="My turn" args={{ chore: toiletFri }}>
+	{#snippet template(args)}
+		<div class="w-[166px]"><WeekChoreCard {...args} /></div>
+	{/snippet}
+</Story>
+
+<Story name="Someone else's turn" args={{ chore: dishwasherMia }}>
 	{#snippet template(args)}
 		<div class="w-[166px]"><WeekChoreCard {...args} /></div>
 	{/snippet}

@@ -3,6 +3,7 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import {
 	carAnyDay,
+	dishwasherMia,
 	dogFri,
 	mockWeek,
 	recyclingFri,
@@ -81,5 +82,33 @@ describe('WeekChoreCard.svelte', () => {
 		await expect
 			.element(page.getByTestId('chore-status'))
 			.toHaveTextContent('Likely your turn');
+	});
+
+	it('says whose turn it is on a rotation that is someone else’s', async () => {
+		const { rerender } = render(WeekChoreCard, {
+			...props,
+			chore: dishwasherMia,
+		});
+		await expect
+			.element(page.getByTestId('chore-status'))
+			.toHaveTextContent('Todo');
+		await expect
+			.element(page.getByTestId('chore-details'))
+			.toHaveTextContent('Mia’s turn · 10 pts');
+		await rerender({
+			...props,
+			chore: {
+				...dishwasherMia,
+				date: '2026-10-10',
+				endDate: '2026-10-10',
+				forecast: true,
+			},
+		});
+		await expect
+			.element(page.getByTestId('chore-status'))
+			.toHaveTextContent('Upcoming');
+		await expect
+			.element(page.getByTestId('chore-details'))
+			.toHaveTextContent('Likely Mia’s turn · 10 pts');
 	});
 });

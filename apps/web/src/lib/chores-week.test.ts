@@ -9,8 +9,10 @@ import {
 	familyStatusText,
 	initialDay,
 	isIsoDate,
+	latestWeekStart,
 	myStatusText,
 	myWeekChores,
+	otherTurnText,
 	parseTodayView,
 	parseWeekParam,
 	parseWeekScope,
@@ -125,6 +127,16 @@ describe('week parameter', () => {
 		expect(isIsoDate('2026-2-28')).toBe(false);
 	});
 
+	it('caps how far ahead the week can go', () => {
+		const latest = latestWeekStart(TODAY);
+		expect(latest).toBe('2027-11-22');
+		expect(parseWeekParam(latest, TODAY)).toBe(latest);
+		expect(parseWeekParam('2027-11-29', TODAY)).toBe(latest);
+		expect(parseWeekParam('9999-12-27', TODAY)).toBe(latest);
+		// Past weeks only span one week, so they aren't capped.
+		expect(parseWeekParam('2001-01-03', TODAY)).toBe('2001-01-01');
+	});
+
 	it('builds week links, leaving out the current week and My chores', () => {
 		expect(weekHref('2026-12-14')).toBe('/today?view=week&week=2026-12-14');
 		expect(weekHref('2026-12-14', 'family')).toBe(
@@ -195,7 +207,15 @@ describe('buildChoresWeek', () => {
 		const week = buildChoresWeek(
 			input({
 				chores: [chore(), dishes],
-				rotations: [rotation],
+				rotations: [
+					{
+						...rotation,
+						members: [
+							...rotation.members,
+							{ memberId: 'mom', position: 3, eligible: false },
+						],
+					},
+				],
 				stageTotals: { bed: 3 },
 				stageProgress: { 'bed|2026-11-25': 2 },
 			}),
@@ -209,7 +229,11 @@ describe('buildChoresWeek', () => {
 			done: 0,
 			total: 3,
 		});
-		expect(week.chores.find((c) => c.choreId === 'dishes')?.shared).toBe(true);
+		expect(bed[0].loopMemberIds).toEqual([]);
+		expect(week.chores.find((c) => c.choreId === 'dishes')).toMatchObject({
+			shared: true,
+			loopMemberIds: ['mia', 'leo'],
+		});
 	});
 
 	it('marks completed periods done, with who did it', () => {
@@ -389,6 +413,26 @@ describe('familyRows', () => {
 			1, 1, 0, 0, 0, 0, 0,
 		]);
 	});
+
+	it('files a done chore under whoever did it when nobody had the turn', () => {
+		const rows = familyRows(
+			buildChoresWeek(
+				input({
+					chores: [dishes],
+					rotations: [rotation],
+					completions: [
+						{ choreId: 'dishes', periodStart: '2026-11-23', doneById: 'mia' },
+					],
+				}),
+			),
+		);
+		const mia = rows.find((r) => r.member?.id === 'mia');
+		expect(mia?.days[0].map((c) => c.choreId)).toEqual(['dishes']);
+		// Tuesday's still has nobody.
+		expect(rows.at(-1)?.member).toBeNull();
+		expect(rows.at(-1)?.days[0]).toEqual([]);
+		expect(rows.at(-1)?.days[1]).toHaveLength(1);
+	});
 });
 
 describe('scope and progress', () => {
@@ -404,6 +448,7 @@ describe('scope and progress', () => {
 		dueLabel: null,
 		points: 10,
 		shared: false,
+		loopMemberIds: [],
 		stages: { done: 0, total: 0 },
 		assigneeId: 'mia',
 		forecast: false,
@@ -412,7 +457,7 @@ describe('scope and progress', () => {
 		...overrides,
 	});
 
-	it('gives My chores the viewer’s chores and any they did for someone else', () => {
+	it('gives My chores the viewer’s chores, their rotations and any they did for someone else', () => {
 		const week = buildChoresWeek(
 			input({ chores: [chore(), dishes], rotations: [rotation] }),
 		);
@@ -426,9 +471,13 @@ describe('scope and progress', () => {
 			{ ...week, chores: [...week.chores, favour] },
 			'leo',
 		);
+		// Every dishes day, whoever's turn it is.
 		expect(
-			mine.every((c) => c.assigneeId === 'leo' || c.doneById === 'leo'),
-		).toBe(true);
+			mine.filter((c) => c !== favour && c.choreId === 'dishes'),
+		).toHaveLength(7);
+		expect(myWeekChores(week, 'mom').some((c) => c.choreId === 'dishes')).toBe(
+			false,
+		);
 		expect(mine).toContain(favour);
 		expect(mine.some((c) => c.choreId === 'bed' && !c.done)).toBe(false);
 	});
@@ -502,6 +551,14 @@ describe('scope and progress', () => {
 				TODAY,
 			),
 		).toBe('Likely your turn');
+		// Mia's forecast turn, seen by Leo, isn't his.
+		expect(
+			myStatusText(
+				card({ ...later, shared: true, forecast: true }),
+				'leo',
+				TODAY,
+			),
+		).toBe('Upcoming');
 		expect(
 			myStatusText(
 				card({ date: '2026-11-23', endDate: '2026-11-23' }),
@@ -511,13 +568,28 @@ describe('scope and progress', () => {
 		).toBe('Missed');
 	});
 
+	it('says whose turn an open rotation is when it isn’t the viewer’s', () => {
+		const names = { mia: 'Mia' };
+		const turn = card({ shared: true });
+		expect(otherTurnText(turn, 'leo', names)).toBe('Mia’s turn');
+		expect(otherTurnText({ ...turn, forecast: true }, 'leo', names)).toBe(
+			'Likely Mia’s turn',
+		);
+		expect(otherTurnText(turn, 'mia', names)).toBeNull();
+		expect(otherTurnText({ ...turn, done: true }, 'leo', names)).toBeNull();
+		expect(
+			otherTurnText({ ...turn, assigneeId: null }, 'leo', names),
+		).toBeNull();
+		expect(otherTurnText(card({}), 'leo', names)).toBeNull();
+	});
+
 	it('words the status for Whole family', () => {
 		expect(
 			familyStatusText(card({ done: true, shared: true }), 'leo', TODAY),
 		).toBe('Done · Shared');
 		expect(
 			familyStatusText(card({ stages: { done: 0, total: 3 } }), 'leo', TODAY),
-		).toBe('Todo');
+		).toBe('Stage 1 of 3');
 		expect(
 			familyStatusText(card({ stages: { done: 1, total: 3 } }), 'leo', TODAY),
 		).toBe('Stage 2 of 3');

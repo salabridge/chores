@@ -72,6 +72,28 @@ describe('ChoreWeekScreen.svelte', () => {
 			.toHaveAttribute('href', '/today?view=week&scope=family');
 	});
 
+	it('stops offering Next week at the last week it can show', async () => {
+		const { rerender } = render(ChoreWeekScreen, {
+			...props,
+			week: { ...emptyWeek, weekStart: '2027-09-27' },
+			weekScope: 'mine',
+		});
+		await expect
+			.element(page.getByRole('link', { name: 'Next week' }))
+			.toBeVisible();
+		await rerender({
+			...props,
+			week: { ...emptyWeek, weekStart: '2027-10-04' },
+			weekScope: 'mine',
+		});
+		await expect
+			.element(page.getByRole('link', { name: 'Previous week' }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole('link', { name: 'Next week' }))
+			.not.toBeInTheDocument();
+	});
+
 	it('says when the week is empty, offering to create a chore when allowed', async () => {
 		render(ChoreWeekScreen, {
 			...props,
