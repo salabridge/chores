@@ -54,6 +54,7 @@ const base: WeekChore = {
 	dueLabel: null,
 	points: 10,
 	shared: false,
+	loopMemberIds: [],
 	stages: { done: 0, total: 0 },
 	assigneeId: null,
 	forecast: false,
@@ -123,6 +124,12 @@ export const recyclingFri = on(
 		dueTime: '20:00:00',
 	},
 );
+/** Mia's turn of a rotation Leo is in too. */
+export const dishwasherMia = on('dishwasher', 'Run Dishwasher', '2026-10-09', {
+	shared: true,
+	assigneeId: 'mia',
+	loopMemberIds: ['leo', 'mia'],
+});
 /** Leo's turn, done for him by Mia. */
 export const dogFri = on('dog', 'Feed the Dog', '2026-10-09', {
 	shared: true,

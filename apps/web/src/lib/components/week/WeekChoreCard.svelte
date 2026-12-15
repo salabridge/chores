@@ -2,6 +2,7 @@
 	import {
 		dateRangeLabel,
 		myStatusText,
+		otherTurnText,
 		STATUS_TEXT_CLASS,
 		type WeekChore,
 		weekChoreDue,
@@ -36,6 +37,8 @@
 			return by ? `By ${by}` : null;
 		}
 		const parts = [`${chore.points} pts`];
+		const turn = otherTurnText(chore, viewerId, names);
+		if (turn) parts.unshift(turn);
 		const due = weekChoreDue(chore);
 		if (due) parts.push(due);
 		if (chore.anyDay) parts.push(dateRangeLabel(chore.date, chore.endDate, { year: false }));
