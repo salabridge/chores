@@ -1,0 +1,16 @@
+{
+	"name": "@chore/mobile",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"tauri": "tauri",
+		"android:init": "tauri android init",
+		"android:dev": "tauri android dev",
+		"android:build": "tauri android build --apk",
+		"desktop:dev": "tauri dev"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "^2.13.1"
+	}
+}
